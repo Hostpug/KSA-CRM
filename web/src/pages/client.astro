@@ -79,6 +79,7 @@ import VaultSheets from '../components/VaultSheets.astro';
   .hero { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
   .hero-main { flex: 1; min-width: 200px; }
   .hero h1 { margin-bottom: 6px; overflow-wrap: anywhere; }
+  .hero :global(.trade) { flex-basis: 100%; color: var(--text); }
   .quick { margin: 14px 0 16px; }
   .quick .btn { min-height: 38px; font-size: 14px; }
   .grid.two > :nth-child(2) { animation-delay: 80ms; }
@@ -119,6 +120,7 @@ import VaultSheets from '../components/VaultSheets.astro';
     (document.getElementById('cAvatar') as HTMLElement).textContent = c.name.slice(0, 1).toUpperCase();
     (document.getElementById('cName') as HTMLElement).textContent = c.name;
     (document.getElementById('cMeta') as HTMLElement).innerHTML = [
+      c.trade_name ? `<span class="trade">Trade name: <b>${esc(c.trade_name)}</b></span>` : '',
       `<span class="badge blue">${esc(CLIENT_TYPES[c.type] || c.type)}</span>`,
       c.active ? '<span class="badge green dot">Active</span>' : '<span class="badge dot">Inactive</span>',
       c.assigned_name ? `<span>Handled by <b>${esc(c.assigned_name)}</b></span>` : '<span>Not assigned</span>',
@@ -134,9 +136,11 @@ import VaultSheets from '../components/VaultSheets.astro';
 
     const addr = [c.address, [c.city, c.state].filter(Boolean).join(', '), c.pincode].filter(Boolean).join('\n');
     const rows: [string, string, boolean?][] = [
+      ['Legal name', esc(c.name)],
+      ['Trade name', esc(c.trade_name || '—')],
       ['PAN', c.pan ? `<span class="mono">${esc(c.pan)}</span>` : '—'],
       ['GSTIN', c.gstin ? `<span class="mono">${esc(c.gstin)}</span>` : '—'],
-      ['Contact person', esc(c.contact_person || '—')],
+      ['Contact name', esc(c.contact_person || '—')],
       ['Mobile', esc(c.mobile || '—')],
       ['Email', c.email ? `<a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : '—'],
       ['Address', esc(addr || '—'), true],

@@ -670,3 +670,5 @@ table.items tr.total td { border-bottom: 0; font-weight: 750; font-size: 16px; }
 .dp-foot button:hover:not(:disabled) { background: var(--accent-soft); }
 .dp-foot button[data-act='clear'] { color: var(--muted); }
 .dp-foot button:disabled { opacity: .4; cursor: not-allowed; }
+
+.opt-tag { font-weight: 500; color: var(--muted); font-size: 11.5px; margin-left: 4px; }

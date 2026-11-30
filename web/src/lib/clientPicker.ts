@@ -44,7 +44,7 @@ export function clientPicker(root: HTMLElement, { newLabel = 'New client', allow
     if (!allowNew && !items.length) { close(); return; }
     let html = items.map((c, i) => `
       <button type="button" class="picker-opt ${i === active ? 'on' : ''}" data-i="${i}">
-        <b>${esc(c.name)}</b><span>${esc([c.gstin || c.pan, c.city].filter(Boolean).join(' · '))}</span>
+        <b>${esc(c.name)}</b><span>${esc([c.trade_name, c.gstin || c.pan, c.city].filter(Boolean).join(' · '))}</span>
       </button>`).join('');
     if (allowNew) {
       if (loading && !items.length) html = '<div class="picker-empty"><span class="spin"></span><span>Searching clients…</span></div>';

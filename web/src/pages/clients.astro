@@ -8,7 +8,7 @@ import ClientForm from '../components/ClientForm.astro';
   <button slot="actions" class="btn primary desktop-only" id="addClient" type="button"><Icon name="plus" />Add client</button>
 
   <div class="toolbar">
-    <label class="search"><Icon name="search" /><input class="input" id="q" type="search" placeholder="Search name, PAN, GSTIN, mobile…" autocomplete="off" enterkeyhint="search" /></label>
+    <label class="search"><Icon name="search" /><input class="input" id="q" type="search" placeholder="Search legal or trade name, PAN, GSTIN, mobile…" autocomplete="off" enterkeyhint="search" /></label>
     <div class="segmented" id="status" role="group" aria-label="Status">
       <button type="button" data-value="active" aria-pressed="true">Active</button>
       <button type="button" data-value="inactive" aria-pressed="false">Inactive</button>
@@ -73,7 +73,7 @@ import ClientForm from '../components/ClientForm.astro';
       if (!append) { rows.innerHTML = ''; cards.innerHTML = ''; }
       const tr = d.items.map((c: any) => `
         <tr data-href="/client?id=${c.id}">
-          <td><a href="/client?id=${c.id}"><b>${esc(c.name)}</b></a>${c.active ? '' : ' <span class="badge">Inactive</span>'}</td>
+          <td><a href="/client?id=${c.id}"><b>${esc(c.name)}</b></a>${c.active ? '' : ' <span class="badge">Inactive</span>'}${c.trade_name ? `<div class="muted small">${esc(c.trade_name)}</div>` : ''}</td>
           <td>${esc(CLIENT_TYPES[c.type] || c.type)}</td>
           <td class="mono">${esc(c.pan || '—')}</td>
           <td class="mono">${esc(c.gstin || '—')}</td>
@@ -84,7 +84,7 @@ import ClientForm from '../components/ClientForm.astro';
         <li><a class="list-item" href="/client?id=${c.id}">
           <span class="avatar">${esc(c.name.slice(0, 1).toUpperCase())}</span>
           <span class="main-col"><span class="t">${esc(c.name)}</span>
-          <span class="s">${esc(CLIENT_TYPES[c.type] || c.type)}${c.gstin ? ` · <span class="mono">${esc(c.gstin)}</span>` : c.pan ? ` · <span class="mono">${esc(c.pan)}</span>` : ''}</span></span>
+          <span class="s">${c.trade_name ? `${esc(c.trade_name)} · ` : ''}${esc(CLIENT_TYPES[c.type] || c.type)}${c.gstin ? ` · <span class="mono">${esc(c.gstin)}</span>` : c.pan ? ` · <span class="mono">${esc(c.pan)}</span>` : ''}</span></span>
           ${c.active ? '' : '<span class="badge">Inactive</span>'}
           ${icon('chevron', 'chev')}
         </a></li>`).join('');

@@ -10,6 +10,7 @@ const router = express.Router();
 const SPEC = {
   client_id: { label: 'Client', type: 'int' },
   prospect_name: { label: 'Client / prospect', max: 160 },
+  prospect_trade: { label: 'Trade name', max: 160 },
   prospect_type: { label: 'Business type', oneOf: ['individual', 'proprietorship', 'partnership', 'llp', 'company', 'trust', 'huf', 'other'] },
   prospect_pan: { label: 'PAN', format: 'pan', upper: true },
   prospect_gstin: { label: 'GSTIN', format: 'gstin', upper: true },
@@ -119,9 +120,9 @@ async function save(t, req, { before, kind, stage, data, items, createClient }) 
     } else {
       // The client record starts with everything captured on the lead.
       const r = await t.q(
-        `INSERT INTO clients (name, type, pan, gstin, contact_person, mobile, email, city, state, created_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [name, rec.prospect_type || 'other', rec.prospect_pan || null, rec.prospect_gstin || null, rec.prospect_person || null,
+        `INSERT INTO clients (name, trade_name, type, pan, gstin, contact_person, mobile, email, city, state, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [name, rec.prospect_trade || null, rec.prospect_type || 'other', rec.prospect_pan || null, rec.prospect_gstin || null, rec.prospect_person || null,
           rec.prospect_mobile || null, rec.prospect_email || null, rec.prospect_city || null, rec.prospect_state || null, req.user.id],
       );
       rec.client_id = r.insertId;

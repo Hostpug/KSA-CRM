@@ -16,7 +16,9 @@ const states = ['Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Prades
     </div>
     <div class="sheet-body">
       <div class="form-grid cols-2">
-        <label class="field span-2"><span>Client name <em>*</em></span><input name="name" maxlength="160" required autocomplete="off" /></label>
+        <label class="field span-2"><span>Legal name <em>*</em> <small class="opt-tag">as per PAN / GST</small></span><input name="name" maxlength="160" required autocomplete="off" placeholder="e.g. Ramesh Kumar / ABC Traders Private Limited" /></label>
+        <label class="field"><span>Trade name</span><input name="trade_name" maxlength="160" autocomplete="off" placeholder="e.g. Sri Balaji Stores" /></label>
+        <label class="field"><span>Contact name</span><input name="contact_person" maxlength="120" autocomplete="off" placeholder="Person we speak to" /></label>
         <label class="field"><span>Type <em>*</em></span>
           <select name="type">{types.map(([v, l]) => <option value={v}>{l}</option>)}</select>
         </label>
@@ -25,9 +27,8 @@ const states = ['Andaman and Nicobar Islands','Andhra Pradesh','Arunachal Prades
         <label class="field"><span>GSTIN</span><input name="gstin" maxlength="15" autocapitalize="characters" class="mono" placeholder="33ABCDE1234F1Z5" autocomplete="off" /><span class="hint" data-gst-hint></span></label>
 
         <div class="form-section span-2">Contact</div>
-        <label class="field"><span>Contact person</span><input name="contact_person" maxlength="120" /></label>
         <label class="field"><span>Mobile</span><input name="mobile" type="tel" inputmode="tel" maxlength="20" /></label>
-        <label class="field span-2"><span>Email</span><input name="email" type="email" inputmode="email" maxlength="190" /></label>
+        <label class="field"><span>Email</span><input name="email" type="email" inputmode="email" maxlength="190" /></label>
         <label class="field span-2"><span>Address</span><textarea name="address" maxlength="500" rows="2"></textarea></label>
         <label class="field"><span>City</span><input name="city" maxlength="80" /></label>
         <label class="field"><span>State</span>

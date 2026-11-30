@@ -328,6 +328,14 @@ const migrations = [
           SET n.status_code = e.event, n.status_label = e.label`,
     ],
   },
+  {
+    version: 11,
+    name: 'clients: trade name (and on prospects)',
+    sql: [
+      'ALTER TABLE clients ADD COLUMN trade_name VARCHAR(160) NULL AFTER name, ADD KEY ix_clients_trade (trade_name)',
+      'ALTER TABLE engagements ADD COLUMN prospect_trade VARCHAR(160) NULL AFTER prospect_name',
+    ],
+  },
 ];
 
 async function migrate(log = console.log) {

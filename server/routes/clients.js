@@ -8,11 +8,12 @@ const router = express.Router();
 
 const TYPES = ['individual', 'proprietorship', 'partnership', 'llp', 'company', 'trust', 'huf', 'other'];
 const SPEC = {
-  name: { label: 'Client name', required: true, max: 160 },
+  name: { label: 'Legal name', required: true, max: 160 },
+  trade_name: { label: 'Trade name', max: 160 },
   type: { label: 'Type', required: true, oneOf: TYPES },
   pan: { label: 'PAN', format: 'pan', upper: true },
   gstin: { label: 'GSTIN', format: 'gstin', upper: true },
-  contact_person: { label: 'Contact person', max: 120 },
+  contact_person: { label: 'Contact name', max: 120 },
   email: { label: 'Email', format: 'email', max: 190, lower: true },
   mobile: { label: 'Mobile', format: 'mobile', max: 20 },
   address: { label: 'Address', max: 500, multiline: true },
@@ -24,7 +25,7 @@ const SPEC = {
   active: { type: 'bool' },
 };
 
-const SELECT = `SELECT c.id, c.name, c.type, c.pan, c.gstin, c.contact_person, c.email, c.mobile, c.address, c.city,
+const SELECT = `SELECT c.id, c.name, c.trade_name, c.type, c.pan, c.gstin, c.contact_person, c.email, c.mobile, c.address, c.city,
   c.state, c.pincode, c.notes, c.assigned_to, e.name AS assigned_name, c.active, c.revision, c.created_at, c.updated_at,
   cb.name AS created_by_name
   FROM clients c
@@ -58,8 +59,8 @@ router.get('/', async (req, res) => {
   const term = String(req.query.q || '').trim().slice(0, 80);
   if (term) {
     const like = `%${term.replace(/[\\%_]/g, (m) => '\\' + m)}%`;
-    where.push('(c.name LIKE ? OR c.pan LIKE ? OR c.gstin LIKE ? OR c.contact_person LIKE ? OR c.mobile LIKE ? OR c.email LIKE ?)');
-    params.push(like, like, like, like, like, like);
+    where.push('(c.name LIKE ? OR c.trade_name LIKE ? OR c.pan LIKE ? OR c.gstin LIKE ? OR c.contact_person LIKE ? OR c.mobile LIKE ? OR c.email LIKE ?)');
+    params.push(like, like, like, like, like, like, like);
   }
   const status = String(req.query.status || 'active');
   if (status === 'active') where.push('c.active = 1');
@@ -94,9 +95,9 @@ router.post('/', async (req, res) => {
   const taken = await gstinTaken(data.gstin);
   if (taken) return reject(res, { gstin: `This GSTIN is already saved for ${taken.name}.` });
   const r = await db.q(
-    `INSERT INTO clients (name, type, pan, gstin, contact_person, email, mobile, address, city, state, pincode, notes, assigned_to, active, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-    [data.name, data.type, data.pan, data.gstin, data.contact_person, data.email, data.mobile, data.address, data.city,
+    `INSERT INTO clients (name, trade_name, type, pan, gstin, contact_person, email, mobile, address, city, state, pincode, notes, assigned_to, active, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    [data.name, data.trade_name, data.type, data.pan, data.gstin, data.contact_person, data.email, data.mobile, data.address, data.city,
       data.state, data.pincode, data.notes, data.assigned_to, req.user.id]
   );
   await audit(req, 'client.created', { entity: 'client', entityId: r.insertId, summary: `Added client ${data.name}` });
@@ -117,10 +118,10 @@ router.put('/:id', async (req, res) => {
 
   // Optimistic locking: refuse to overwrite someone else's newer save.
   const r = await db.q(
-    `UPDATE clients SET name = ?, type = ?, pan = ?, gstin = ?, contact_person = ?, email = ?, mobile = ?, address = ?, city = ?,
+    `UPDATE clients SET name = ?, trade_name = ?, type = ?, pan = ?, gstin = ?, contact_person = ?, email = ?, mobile = ?, address = ?, city = ?,
        state = ?, pincode = ?, notes = ?, assigned_to = ?, active = ?, revision = revision + 1
      WHERE id = ? AND revision = ?`,
-    [data.name, data.type, data.pan, data.gstin, data.contact_person, data.email, data.mobile, data.address, data.city,
+    [data.name, data.trade_name, data.type, data.pan, data.gstin, data.contact_person, data.email, data.mobile, data.address, data.city,
       data.state, data.pincode, data.notes, data.assigned_to, data.active, id, revision]
   );
   if (r.affectedRows === 0) {

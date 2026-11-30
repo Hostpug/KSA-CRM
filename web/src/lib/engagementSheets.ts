@@ -84,7 +84,7 @@ export function initEngagementSheet(onSaved: (item: any) => void) {
         if (!client_id) { body.prospect_name = name; if (action?.createClient) body.create_client = true; }
         else if (current.kind === 'sales' && action?.to !== 2) body.prospect_name = current.prospect_name || name;
       } else if (f === 'prospect') {
-        for (const k of ['prospect_type', 'prospect_pan', 'prospect_gstin', 'prospect_person', 'prospect_mobile', 'prospect_email', 'prospect_city', 'prospect_state']) body[k] = v[k];
+        for (const k of ['prospect_type', 'prospect_trade', 'prospect_pan', 'prospect_gstin', 'prospect_person', 'prospect_mobile', 'prospect_email', 'prospect_city', 'prospect_state']) body[k] = v[k];
       } else body[f] = v[f];
     }
     const call = () => api(`/engagements/${current.id}`, { method: 'PUT', body });
