@@ -32,6 +32,7 @@ const SPEC = {
   received_date: { label: 'Received on', format: 'date' },
   next_action: { label: 'Next action', max: 250 },
   next_due: { label: 'Next action due', format: 'date' },
+  internal_due: { label: 'Internal due date', format: 'date' },
   hearing_date: { label: 'Hearing date', format: 'date' },
   assigned_to: { label: 'Assigned to', type: 'int' },
   reviewer_id: { label: 'Reviewer', type: 'int' },
@@ -46,6 +47,7 @@ const EVENT_SPEC = {
   notes: { label: 'Notes', max: 4000, multiline: true },
   next_action: { label: 'Next action', max: 250 },
   next_due: { label: 'Next action due', format: 'date' },
+  internal_due: { label: 'Internal due date', format: 'date' },
   hearing_date: { label: 'Hearing date', format: 'date' },
   outcome: { label: 'Outcome', max: 120 },
   demand_amount: { label: 'Demand in the order', format: 'money' },
@@ -55,6 +57,7 @@ const SELECT = `SELECT n.*, c.name AS client_name, c.gstin AS client_gstin, c.pa
     a.name AS assigned_name, r.name AS reviewer_name, cb.name AS created_by_name,
     (n.stage < 8 AND n.next_due IS NOT NULL AND n.next_due < ${TODAY_IST}) AS overdue,
     DATEDIFF(n.next_due, ${TODAY_IST}) AS days_left,
+    DATEDIFF(n.internal_due, ${TODAY_IST}) AS internal_days_left,
     (SELECT GROUP_CONCAT(g.so_no ORDER BY l.id SEPARATOR ', ') FROM notice_links l JOIN engagements g ON g.id = l.engagement_id WHERE l.notice_id = n.id) AS so_nos
   FROM notices n
   JOIN clients c ON c.id = n.client_id
@@ -72,6 +75,7 @@ function shape(r) {
     revision: Number(r.revision),
     overdue: !!Number(r.overdue),
     days_left: r.days_left === null ? null : Number(r.days_left),
+    internal_days_left: r.internal_days_left === null || r.internal_days_left === undefined ? null : Number(r.internal_days_left),
     type_name: type ? type.name : r.type_code,
     reply_form: type ? type.reply : 'Reply',
     disputed_total: total ? (total / 100).toFixed(2) : null,
@@ -150,8 +154,8 @@ router.get('/', async (req, res) => {
   const term = String(req.query.q || '').trim().slice(0, 80);
   if (term) {
     const like = `%${term.replace(/[\\%_]/g, (m) => '\\' + m)}%`;
-    where.push('(c.name LIKE ? OR n.type_code LIKE ? OR n.ref_no LIKE ? OR n.subject LIKE ? OR n.period LIKE ? OR n.tax_id LIKE ? OR a.name LIKE ? OR n.officer_name LIKE ? OR n.officer_location LIKE ?)');
-    params.push(like, like, like, like, like, like, like, like, like);
+    where.push('(c.name LIKE ? OR n.type_code LIKE ? OR n.ref_no LIKE ? OR n.subject LIKE ? OR n.period LIKE ? OR n.tax_id LIKE ? OR a.name LIKE ? OR n.officer_name LIKE ? OR n.officer_location LIKE ? OR n.status_label LIKE ?)');
+    params.push(like, like, like, like, like, like, like, like, like, like);
   }
   const limit = Math.min(Math.max(Math.floor(Number(req.query.limit)) || 50, 1), 200);
   const offset = Math.min(Math.max(Math.floor(Number(req.query.offset)) || 0, 0), 1000000);
@@ -176,7 +180,12 @@ router.get('/:id', async (req, res) => {
   ]);
   const item = shape(row);
   const billing = await billingOf(id);
-  res.json({ item, billing, log, history, events: cat.events(item.tax, cat.typeOf(item.tax, item.type_code)), stages: cat.STAGES, appeal: cat.APPEAL[item.tax] });
+  res.json({
+    item, billing, log, history,
+    events: cat.events(item.tax, cat.typeOf(item.tax, item.type_code)),
+    suggested: cat.suggestions(item.tax, item.status_code, item.stage),
+    stages: cat.STAGES, appeal: cat.APPEAL[item.tax],
+  });
 });
 
 router.post('/', async (req, res) => {
@@ -198,12 +207,15 @@ router.post('/', async (req, res) => {
       rec.reply_due = rec.next_due;
       if (!rec.next_action) rec.next_action = `Collect documents, then ${cat.todo(type)}`;
       if (!rec.section) rec.section = type.section || null;
-      const cols = [...FIELDS, 'reply_due', 'tax', 'stage', 'created_by'];
+      if (rec.internal_due && rec.internal_due < (rec.received_date || rec.notice_date || '0000')) throw new Invalid({ internal_due: 'The internal due date cannot be before the notice was received.' });
+      const startEv = cat.startEvent(tax, rec.type_code);
+      rec.status_code = startEv.code; rec.status_label = startEv.label;
+      const cols = [...FIELDS, 'reply_due', 'status_code', 'status_label', 'tax', 'stage', 'created_by'];
       const vals = cols.map((c) => (c === 'tax' ? tax : c === 'stage' ? 1 : c === 'created_by' ? req.user.id : rec[c] ?? null));
       const r = await t.q(`INSERT INTO notices (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, vals);
       await t.q(
-        'INSERT INTO notice_events (notice_id, event, label, event_date, ref, stage_after, next_due, created_by) VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
-        [r.insertId, 'received', `${rec.type_code} received`, rec.received_date || rec.notice_date || todayIST(), rec.ref_no || null, rec.next_due, req.user.id],
+        'INSERT INTO notice_events (notice_id, event, label, event_date, ref, stage_after, next_due, internal_due, created_by) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)',
+        [r.insertId, startEv.code, startEv.label, rec.received_date || rec.notice_date || todayIST(), rec.ref_no || null, rec.next_due, rec.internal_due || null, req.user.id],
       );
       return r.insertId;
     });
@@ -338,46 +350,53 @@ router.post('/:id/events', async (req, res) => {
   const ev = cat.events(before.tax, type).find((e) => e.code === data.event);
   if (!ev) return reject(res, { event: 'Choose what happened.' });
   const stage = Number(before.stage);
-  if (stage === 8 && !['reopen', 'note', 'appeal', 'rectification'].includes(ev.code)) return reject(res, { event: 'This notice is closed. Reopen it first.' });
-  if (stage !== 8 && ev.code === 'reopen') return reject(res, { event: 'This notice is already open.' });
+  const tag = ev.tag || '';
+  if (ev.code === 'reopen' && stage !== 8) return reject(res, { event: 'This notice is already open.' });
   const e = {};
   const date = data.event_date || todayIST();
   if (date > todayIST()) e.event_date = 'The date cannot be in the future.';
-  if (ev.code === 'hearing' && !data.hearing_date) e.hearing_date = 'Enter the hearing date.';
+  if (tag === 'hearing' && !data.hearing_date) e.hearing_date = 'Enter the hearing date.';
   if (ev.due === 'ask' && !data.next_due) e.next_due = 'Enter the new due date.';
-  if (data.next_due && data.next_due < date && ev.code !== 'note') e.next_due = 'The next due date cannot be before the event date.';
+  if (data.next_due && data.next_due < date && tag !== 'note') e.next_due = 'The next due date cannot be before the date of this movement.';
+  if (data.internal_due && data.internal_due < date && tag !== 'note') e.internal_due = 'The internal due date cannot be before the date of this movement.';
   if (Object.keys(e).length) return reject(res, e);
 
   // Work out the notice's new state.
   const upd = {};
   if (ev.stage !== null) upd.stage = ev.stage;
   const replyDue = before.reply_due ? String(before.reply_due).slice(0, 10) : null;
+  const deadline = (d) => (d.months ? addMonths(date, d.months) : addDays(date, d.days));
   let due;
   if (data.next_due) due = data.next_due;
   else if (ev.due === 'keep') due = before.next_due ? String(before.next_due).slice(0, 10) : null;
   else if (ev.due === 'reply') due = replyDue || (before.next_due ? String(before.next_due).slice(0, 10) : null);
   else if (ev.due === 'hearing') due = data.hearing_date;
   else if (ev.due === 'appeal') due = appealDue(before.tax, date);
+  else if (ev.due && typeof ev.due === 'object') due = deadline(ev.due);
   else if (typeof ev.due === 'number') {
     due = addDays(date, ev.due);
     // A follow-up before the reply is filed should never run past the reply deadline.
     if (stage < 4 && replyDue && due > replyDue && ev.code === 'docs_requested') due = replyDue;
   } else due = null;
-  // A new deadline (extension, further notice, reopening) becomes the reply due date.
+  // A new deadline (reminder, further notice, remand, extension, reopening) becomes the reply due date.
   if (ev.due === 'ask' && data.next_due) upd.reply_due = data.next_due;
-  if (ev.code !== 'note' || data.next_due) upd.next_due = due;
+  if (tag !== 'note' || data.next_due) upd.next_due = due;
+  // Internal due date: the team's own target for the next action (optional). A note keeps it unless one is entered.
+  if (tag !== 'note' || data.internal_due) upd.internal_due = data.internal_due || null;
   if (data.next_action) upd.next_action = data.next_action;
-  else if (ev.next !== null) upd.next_action = ev.next || null;
-  if (ev.code === 'hearing') upd.hearing_date = data.hearing_date;
-  if (ev.code === 'order') {
-    upd.order_date = date; upd.outcome = data.outcome; upd.demand_amount = data.demand_amount;
-    upd.appeal_due = appealDue(before.tax, date);
+  else if (ev.next !== null && ev.next !== undefined) upd.next_action = ev.next || null;
+  if (tag === 'hearing') upd.hearing_date = data.hearing_date;
+  const outcome = data.outcome || ev.outcome || null;
+  if (tag === 'order') {
+    upd.order_date = date; upd.outcome = outcome; upd.demand_amount = data.demand_amount;
+    upd.appeal_due = due;
   }
-  if (ev.code === 'closed' && data.outcome) upd.outcome = data.outcome;
-  if (ev.code === 'reply_filed' || ev.code === 'further_notice') upd.hearing_date = before.hearing_date && String(before.hearing_date) < date ? null : before.hearing_date;
+  if (tag === 'close' && outcome) upd.outcome = outcome;
+  if (tag === 'reply' || tag === 'receive') upd.hearing_date = before.hearing_date && String(before.hearing_date) < date ? null : before.hearing_date;
   if (upd.stage === 8) upd.closed_on = date;
-  if (ev.code === 'reopen') upd.closed_on = null;
-  const label = ev.code === 'order' && data.outcome ? `Order received · ${data.outcome}` : ev.label;
+  else if (stage === 8 && upd.stage) upd.closed_on = null; // any non-closing status reopens a closed notice
+  if (tag !== 'note') { upd.status_code = ev.code; upd.status_label = ev.label; }
+  const label = (tag === 'order' || tag === 'close') && data.outcome && !ev.outcome ? `${ev.label} · ${data.outcome}` : ev.label;
 
   try {
     await db.tx(async (t) => {
@@ -386,8 +405,8 @@ router.post('/:id/events', async (req, res) => {
         [...cols.map((c) => upd[c]), id, before.revision]);
       if (!r.affectedRows) throw new Invalid({ revision: 'Someone else updated this notice. Reload.' }, 409);
       await t.q(
-        'INSERT INTO notice_events (notice_id, event, label, event_date, ref, notes, stage_after, next_due, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [id, ev.code, label, date, data.ref, data.notes, upd.stage ?? stage, upd.next_due === undefined ? null : upd.next_due, req.user.id],
+        'INSERT INTO notice_events (notice_id, event, label, event_date, ref, notes, stage_after, next_due, internal_due, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, ev.code, label, date, data.ref, data.notes, upd.stage ?? stage, upd.next_due === undefined ? null : upd.next_due, upd.internal_due === undefined ? null : upd.internal_due, req.user.id],
       );
     });
   } catch (err) { return handleError(res, err); }

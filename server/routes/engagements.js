@@ -298,7 +298,7 @@ router.get('/:id', async (req, res) => {
     stages: wf.STAGES,
     reached: reachedAt(row.kind, moves),
     notices: await db.q(
-      `SELECT n.id, n.tax, n.type_code, n.subject, n.period, n.stage, n.next_due, n.next_action, l.purpose
+      `SELECT n.id, n.tax, n.type_code, n.subject, n.period, n.stage, n.status_label, n.next_due, n.next_action, l.purpose
          FROM notice_links l JOIN notices n ON n.id = l.notice_id WHERE l.engagement_id = ? ORDER BY l.id`, [id]),
   });
 });

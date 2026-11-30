@@ -29,7 +29,7 @@ const tabs = [['open', 'Open'], ['due', 'Due in 7 days'], ['overdue', 'Overdue']
   <section class="card">
     <div class="only-wide table-wrap">
       <table class="table">
-        <thead><tr><th>Client &amp; notice</th><th>{tax === 'gst' ? 'FY' : 'AY'}</th><th>Next action</th><th>Assigned</th><th>Stage</th></tr></thead>
+        <thead><tr><th>Client &amp; notice</th><th>{tax === 'gst' ? 'FY' : 'AY'}</th><th>Next action</th><th>Assigned</th><th>Status</th></tr></thead>
         <tbody id="ntcRows"></tbody>
       </table>
     </div>
@@ -55,6 +55,8 @@ const tabs = [['open', 'Open'], ['due', 'Due in 7 days'], ['overdue', 'Overdue']
   .ntc-list .more { display: flex; justify-content: center; padding: 14px; border-top: 1px solid var(--line); }
   .ntc-next { font-size: 13.5px; }
   .ntc-next .due { display: block; font-size: 12.5px; color: var(--muted); }
+  .ntc-next .due.internal { font-size: 12px; }
+  .ntc-list td .badge.stage { white-space: normal; text-align: left; }
   .ntc-card .row2 { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 5px; }
   .ntc-card .s { white-space: normal; }
   .so-tag { display: inline-block; margin-top: 4px; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: var(--surface-2); color: var(--muted); }
@@ -89,7 +91,8 @@ const tabs = [['open', 'Open'], ['due', 'Due in 7 days'], ['overdue', 'Overdue']
   const next = (n: any) => {
     const d = dueInfo(n);
     if (n.stage === 8) return `<span class="muted">${esc(n.outcome || 'Closed')}</span>`;
-    return `<div class="ntc-next">${esc(n.next_action || '—')}${n.next_due ? `<span class="due ${d.tone}">${esc(dateOnly(n.next_due))} · ${esc(d.text)}</span>` : ''}</div>`;
+    const internal = n.internal_due ? dueInfo({ next_due: n.internal_due, stage: n.stage, days_left: n.internal_days_left }) : null;
+    return `<div class="ntc-next">${esc(n.next_action || '—')}${n.next_due ? `<span class="due ${d.tone}">${esc(dateOnly(n.next_due))} · ${esc(d.text)}</span>` : ''}${internal ? `<span class="due internal ${internal.tone}">Internal ${esc(dateOnly(n.internal_due))} · ${esc(internal.text)}</span>` : ''}</div>`;
   };
 
   let seq = 0;
@@ -109,7 +112,7 @@ const tabs = [['open', 'Open'], ['due', 'Due in 7 days'], ['overdue', 'Overdue']
           <td>${esc(n.period || '—')}</td>
           <td>${next(n)}</td>
           <td>${esc(n.assigned_name || '—')}<div>${billTag(n)}</div></td>
-          <td>${noticeBadge(n.stage)}</td>
+          <td>${noticeBadge(n.stage, n.status_label)}</td>
         </tr>`).join(''));
       cards.insertAdjacentHTML('beforeend', items.map((n) => {
         const d = dueInfo(n);
@@ -117,7 +120,7 @@ const tabs = [['open', 'Open'], ['due', 'Due in 7 days'], ['overdue', 'Overdue']
           <span class="main-col">
             <span class="t">${esc(n.client_name)}</span>
             <span class="s"><span class="form-tag">${esc(n.type_code)}</span>${esc(n.subject)}</span>
-            <span class="row2">${noticeBadge(n.stage)}
+            <span class="row2">${noticeBadge(n.stage, n.status_label)}
               ${n.next_due && n.stage !== 8 ? `<span class="small due ${d.tone}">${esc(d.text)}</span>` : ''}
               ${n.period ? `<span class="small muted">${esc(n.period)}</span>` : ''}${billTag(n)}
             </span>

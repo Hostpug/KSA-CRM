@@ -342,7 +342,7 @@ import '../styles/detail.css';
       return `<li><a class="list-item" href="/notice?id=${x.id}">
         <span class="main-col"><span class="t"><span class="form-tag">${esc(x.type_code)}</span>${esc(x.subject)}</span>
           <span class="s">${esc([x.tax === 'gst' ? 'GST' : 'Income tax', x.period, x.purpose === 'appeal' ? 'appeal' : ''].filter(Boolean).join(' · '))}${x.next_due && x.stage !== 8 ? ` · <span class="due ${due.tone}">${esc(due.text)}</span>` : ''}</span></span>
-        ${noticeBadge(Number(x.stage))}${icon('chevron', 'chev')}</a></li>`;
+        ${noticeBadge(Number(x.stage), x.status_label)}${icon('chevron', 'chev')}</a></li>`;
     }).join('');
   }
 

@@ -88,7 +88,8 @@ import '../styles/detail.css';
           <div class="form-section span-2">What next</div>
           <label class="field span-2"><span>Next action</span><input name="next_action" maxlength="250" /></label>
           <label class="field"><span id="mvDueLabel">Next action due</span><input name="next_due" type="date" /></label>
-          <span></span>
+          <label class="field"><span>Internal due date <small class="opt-tag">optional</small></span><input name="internal_due" type="date" />
+            <span class="hint">The team's own target, ahead of the official date.</span></label>
           <label class="field span-2"><span>Notes · ARN / hearing details</span><textarea name="notes" rows="3" maxlength="4000" placeholder="e.g. Reply filed with reconciliation statement and purchase register"></textarea></label>
         </div>
       </div>
@@ -175,6 +176,7 @@ import '../styles/detail.css';
           <label class="field"><span>Hearing date</span><input name="hearing_date" type="date" /></label>
           <label class="field span-2"><span>Next action</span><input name="next_action" maxlength="250" /></label>
           <label class="field"><span>Next action due</span><input name="next_due" type="date" /></label>
+          <label class="field"><span>Internal due date <small class="opt-tag">optional</small></span><input name="internal_due" type="date" /></label>
           <span></span>
           <label class="field"><span>Assigned to</span><select name="assigned_to" data-employees><option value="">— Not assigned —</option></select></label>
           <label class="field"><span>Reviewer</span><select name="reviewer_id" data-employees><option value="">— Choose —</option></select></label>
@@ -192,6 +194,7 @@ import '../styles/detail.css';
 <style is:global>
   .nt-subject { margin: 12px 0 0; font-size: 15px; white-space: pre-line; overflow-wrap: anywhere; }
   .order-banner { margin: -4px 0 16px; }
+  .opt-tag { font-weight: 500; color: var(--muted); font-size: 11.5px; margin-left: 4px; }
   .bill-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
   .bill-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; animation: fade-up .3s var(--ease-out) both; }
   .bill-item a { font-weight: 650; text-decoration: none; }
@@ -244,22 +247,16 @@ import '../styles/detail.css';
     { key: [6, 7], label: 'Order / appeal' },
     { key: [8], label: 'Closed' },
   ];
-  // Likely next movements per stage (the rest are under "More…").
-  const QUICK: Record<number, string[]> = {
-    1: ['docs_requested', 'reply_filed', 'extension'],
-    2: ['docs_received', 'extension'],
-    3: ['reply_filed', 'extension'],
-    4: ['hearing', 'order', 'further_notice'],
-    5: ['hearing_done', 'order', 'extension'],
-    6: ['appeal', 'paid', 'rectification', 'closed'],
-    7: ['order', 'closed'],
-    8: ['reopen'],
-  };
+  // Reference box label and log icon by kind of step (codes first, for the income-tax list).
   const REF_LABEL: Record<string, string> = {
     reply_filed: 'ARN / acknowledgement no.', order: 'Order no. / DIN', paid: 'Challan / DRC-03 ref.', appeal: 'Appeal ARN',
     extension: 'Letter / request ref.', further_notice: 'DIN / reference', rectification: 'Application ref.',
   };
-  const EV_ICON: Record<string, string> = { received: 'file', docs_requested: 'mail', docs_received: 'check', extension: 'calendar', reply_filed: 'check', further_notice: 'alert', hearing: 'team', hearing_done: 'team', order: 'file', paid: 'check', appeal: 'landmark', rectification: 'edit', closed: 'check', reopen: 'activity', note: 'edit' };
+  const TAG_REF: Record<string, string> = { reply: 'ARN / acknowledgement no.', receive: 'DIN / reference no.', order: 'Order no. / DIN', appeal: 'ARN / filing ref.', close: 'Order / reference no.' };
+  const EV_ICON: Record<string, string> = { received: 'file', docs_requested: 'mail', docs_received: 'check', extension: 'calendar', rectification: 'edit', reopen: 'activity' };
+  const TAG_ICON: Record<string, string> = { receive: 'file', reply: 'check', hearing: 'team', order: 'file', appeal: 'landmark', close: 'check', note: 'edit' };
+  const evByCode = (code: string) => (data?.events as NEvent[] | undefined)?.find((e) => e.code === code);
+  const iconFor = (code: string) => EV_ICON[code] || TAG_ICON[(evByCode(code) as any)?.tag || ''] || 'chevron';
 
   // ---------- render ----------
   function renderHero() {
@@ -273,12 +270,18 @@ import '../styles/detail.css';
     document.getElementById('nClient')!.innerHTML = `<a href="/client?id=${n.client_id}">${esc(n.client_name)}</a>`;
     document.getElementById('nType')!.textContent = [n.type_name, n.section].filter(Boolean).join(' · ');
     document.getElementById('nSubject')!.textContent = n.subject;
-    document.getElementById('nStage')!.innerHTML = noticeBadge(n.stage) + (n.overdue ? ' <span class="badge red dot">Overdue</span>' : '');
+    document.getElementById('nStage')!.innerHTML = noticeBadge(n.stage, n.status_label) + (n.overdue ? ' <span class="badge red dot">Overdue</span>' : '');
     const d = dueInfo(n);
     const person = (name: string | null, empty: string) => name ? `<span class="avatar">${esc(initials(name))}</span><span>${esc(name)}</span>` : `<span class="none">${esc(empty)}</span>`;
     const appeal = n.order_date && n.appeal_due && n.stage !== 8;
     const facts = [
-      { k: n.stage === 8 ? 'Closed on' : 'Next action due', v: n.stage === 8 ? esc(dateOnly(n.closed_on)) : n.next_due ? esc(dateOnly(n.next_due)) : '<span class="none">Not set</span>', s: d.text, cls: d.tone === 'red' ? 'bad' : d.tone === 'amber' ? 'soon' : '' },
+      n.stage === 8
+        ? { k: 'Closed on', v: esc(dateOnly(n.closed_on)) }
+        : {
+          k: 'Next action due', v: n.next_due ? esc(dateOnly(n.next_due)) : '<span class="none">Not set</span>',
+          s: [d.text, n.internal_due ? `Internal: ${dateOnly(n.internal_due)} · ${dueInfo({ next_due: n.internal_due, stage: n.stage, days_left: n.internal_days_left }).text}` : ''].filter(Boolean).map(esc).join('<br>'),
+          cls: d.tone === 'red' || (n.internal_days_left !== null && n.internal_days_left < 0) ? 'bad' : d.tone === 'amber' ? 'soon' : '',
+        },
       { k: 'Amount involved', v: n.disputed_total ? esc(rupees(n.disputed_total)) : '<span class="none">Not stated</span>', s: n.demand_amount != null && n.order_date ? `Order demand ${esc(rupees(n.demand_amount))}` : '' },
       appeal
         ? { k: 'Appeal due', v: esc(dateOnly(n.appeal_due)), s: dueInfo({ next_due: n.appeal_due, stage: n.stage, days_left: null }).text, cls: 'soon' }
@@ -313,10 +316,12 @@ import '../styles/detail.css';
     document.getElementById('nextIc')!.innerHTML = icon(n.stage === 8 ? 'check' : n.stage === 5 ? 'team' : d.tone === 'red' ? 'alert' : 'calendar');
     document.getElementById('nextTitle')!.textContent = n.stage === 8 ? `Closed${n.outcome ? ` · ${n.outcome}` : ''}` : (n.next_action || 'Record what happens next');
     document.getElementById('nextText')!.textContent = n.stage === 8
-      ? 'Reopen it if the department sends anything further.'
-      : n.next_due ? `By ${dateOnly(n.next_due)} · ${d.text}${n.assigned_name ? ` · ${n.assigned_name}` : ''}` : 'No due date set.';
+      ? 'Record a new status if the department sends anything further.'
+      : n.next_due
+        ? `By ${dateOnly(n.next_due)} · ${d.text}${n.internal_due ? ` · internal target ${dateOnly(n.internal_due)}` : ''}${n.assigned_name ? ` · ${n.assigned_name}` : ''}`
+        : 'No due date set.';
     const events: NEvent[] = data.events;
-    const quick = (QUICK[n.stage] || []).map((c) => events.find((e) => e.code === c)).filter(Boolean) as NEvent[];
+    const quick = ((data.suggested || []) as string[]).map((c) => events.find((e) => e.code === c)).filter(Boolean).slice(0, 4) as NEvent[];
     const bar = document.getElementById('actions')!;
     bar.innerHTML = [
       `<button class="btn" type="button" data-ev="">More…</button>`,
@@ -331,19 +336,19 @@ import '../styles/detail.css';
     const b = document.getElementById('orderBanner')!;
     b.hidden = !(n.order_date && n.stage === 6);
     if (!b.hidden) (b.querySelector('span') as HTMLElement).textContent =
-      `Order dated ${dateOnly(n.order_date)}${n.outcome ? ` · ${n.outcome}` : ''}. ${data.appeal.hint} Appeal due by ${dateOnly(n.appeal_due)}.`;
+      `${n.status_label || 'Order'} on ${dateOnly(n.order_date)}${n.outcome && !(n.status_label || '').includes(n.outcome) ? ` · ${n.outcome}` : ''}. ${n.next_action ? `${n.next_action}.` : ''}${n.appeal_due ? ` Deadline: ${dateOnly(n.appeal_due)}.` : ''}`;
   }
 
   function renderLog() {
     const el = document.getElementById('log')!;
     el.innerHTML = data.log.length ? data.log.map((e: any) => `
       <li class="move ev-${esc(e.event)}">
-        <span class="tl-ic">${icon(EV_ICON[e.event] || 'chevron')}</span>
+        <span class="tl-ic">${icon(iconFor(e.event))}</span>
         <div>
           <div class="tl-t"><b>${esc(e.label)}</b></div>
           ${e.ref ? `<span class="ref">${esc(e.ref)}</span>` : ''}
           ${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ''}
-          ${e.next_due && e.event !== 'note' ? `<div class="nd">Next due ${esc(dateOnly(e.next_due))}</div>` : ''}
+          ${e.next_due && e.event !== 'note' ? `<div class="nd">Next due ${esc(dateOnly(e.next_due))}${e.internal_due ? ` · internal ${esc(dateOnly(e.internal_due))}` : ''}</div>` : e.internal_due ? `<div class="nd">Internal due ${esc(dateOnly(e.internal_due))}</div>` : ''}
           <div class="when" title="${esc(dateTime(e.created_at))}">${esc(dateOnly(e.event_date))} · ${esc(e.by_name || 'System')} · recorded ${esc(ago(e.created_at))}</div>
         </div>
       </li>`).join('') : '<li class="muted">Nothing recorded yet.</li>';
@@ -365,6 +370,7 @@ import '../styles/detail.css';
     add('Location', n.officer_location);
     add('Notice date', n.notice_date && dateOnly(n.notice_date));
     add('Received on', n.received_date && dateOnly(n.received_date));
+    add('Internal due date', n.internal_due && n.stage < 8 ? dateOnly(n.internal_due) : '');
     add('Reply due', n.reply_due && n.stage < 4 ? dateOnly(n.reply_due) : n.reply_due ? `${dateOnly(n.reply_due)} (reply filed)` : '');
     const amt = [['Tax', n.tax_amount], ['Interest', n.interest_amount], ['Penalty', n.penalty_amount]].filter(([, v]) => v !== null && Number(v) > 0);
     if (amt.length) add('Amount', amt.map(([k, v]) => `${k} ${rupees(v)}`).join('\n'));
@@ -424,7 +430,8 @@ import '../styles/detail.css';
   const blSheet = document.getElementById('blSheet') as HTMLDialogElement;
   const blForm = document.getElementById('blForm') as HTMLFormElement;
   let blMode: 'create' | 'link' | 'none' = 'create';
-  const svcFor = (purpose: string) => `${purpose === 'appeal' ? `Appeal against ${n.type_code} order` : `Reply to ${n.type_code} – ${n.type_name}`}${n.period ? ` · ${n.period}` : ''}`;
+  let appealLabel = '';
+  const svcFor = (purpose: string) => `${purpose === 'appeal' ? (appealLabel ? `${appealLabel.replace(/ filed$/, '')} – ${n.type_code}` : `Appeal against ${n.type_code} order`) : `Reply to ${n.type_code} – ${n.type_name}`}${n.period ? ` · ${n.period}` : ''}`;
   async function openBilling(mode: 'create' | 'link' | 'none', purpose: 'reply' | 'appeal' = 'reply', hintText = '') {
     blMode = mode;
     blForm.reset();
@@ -491,12 +498,15 @@ import '../styles/detail.css';
 
   /** After a movement: offer the billing step that naturally follows. */
   function afterMovement(code: string, date: string) {
-    if (['reply_filed', 'order', 'closed', 'paid'].includes(code) && askDeliver(date)) return;
-    if (code === 'appeal' && !(data.billing as any[]).some((x) => x.purpose === 'appeal')) {
-      openBilling('create', 'appeal', 'Appeals are billed separately. Create a sales order for the appeal now?');
+    const ev = evByCode(code) as any;
+    const tag = ev?.tag || '';
+    if (['reply', 'order', 'close'].includes(tag) && askDeliver(date)) return;
+    if (tag === 'appeal') {
+      appealLabel = ev.label;
+      openBilling('create', 'appeal', `${ev.label}. Each appeal stage is billed separately. Create a sales order for it now?`);
       return;
     }
-    if (code === 'reply_filed' && !(data.billing as any[]).length && !n.no_charge) {
+    if (tag === 'reply' && !(data.billing as any[]).length && !n.no_charge) {
       openBilling('create', 'reply', 'The reply is filed but this notice is not billed yet.');
     }
   }
@@ -538,18 +548,24 @@ import '../styles/detail.css';
   let touched = { next_due: false, next_action: false };
 
   function allowed(): NEvent[] {
-    return (data.events as NEvent[]).filter((e) => (n.stage === 8 ? ['reopen', 'note', 'appeal', 'rectification'].includes(e.code) : e.code !== 'reopen'));
+    return (data.events as NEvent[]).filter((e) => (n.stage === 8 ? true : e.code !== 'reopen'));
   }
   function currentEvent() { return (data.events as NEvent[]).find((e) => e.code === evSel.value); }
   function applyEvent() {
     const ev = currentEvent();
     const ask = ev?.ask || [];
     mvForm.querySelectorAll<HTMLElement>('[data-m]').forEach((el) => { el.hidden = !ask.includes(el.dataset.m!); });
-    document.getElementById('mvRefLabel')!.textContent = REF_LABEL[ev?.code || ''] || 'Reference';
+    const tag = (ev as any)?.tag || '';
+    document.getElementById('mvRefLabel')!.textContent = REF_LABEL[ev?.code || ''] || TAG_REF[tag] || 'Reference';
     const hint = document.getElementById('mvHint')!;
-    const hintText = ev?.code === 'order' ? data.appeal.hint : ev?.code === 'reply_filed' ? `Note the ARN of the ${n.reply_form} filing. We will remind you to follow up.` : ev?.code === 'hearing' ? 'The hearing date becomes the next due date.' : '';
+    const dl = (ev as any)?.due;
+    const hintText = tag === 'order' ? (dl && typeof dl === 'object' ? `${ev!.next}. The deadline is filled in below (${dl.months ? `${dl.months} months` : `${dl.days} days`} from the order date).` : n.tax === 'it' ? data.appeal.hint : ev!.next || '')
+      : tag === 'reply' ? 'Note the ARN / acknowledgement. We will remind you to follow up.'
+        : tag === 'hearing' ? 'The hearing date becomes the next due date.'
+          : ev?.due === 'ask' ? 'Enter the reply date given in this notice / reminder.'
+            : n.stage === 8 && ev && ev.stage !== 8 && ev.stage !== null ? 'Recording this reopens the closed notice.' : '';
     hint.hidden = !hintText; (hint.querySelector('span') as HTMLElement).textContent = hintText;
-    document.getElementById('mvDueLabel')!.innerHTML = ev?.due === 'ask' ? 'New due date <em>*</em>' : ev?.code === 'order' ? 'Appeal / next action due' : 'Next action due';
+    document.getElementById('mvDueLabel')!.innerHTML = ev?.due === 'ask' ? 'New due date <em>*</em>' : tag === 'order' ? 'Appeal deadline / next action due' : 'Next action due';
     (document.getElementById('mvSave') as HTMLButtonElement).textContent = ev ? 'Save' : 'Save';
     defaults();
   }
@@ -566,6 +582,7 @@ import '../styles/detail.css';
     else if (ev.due === 'keep') due = n.next_due || '';
     else if (ev.due === 'hearing') due = mv('hearing_date').value;
     else if (ev.due === 'appeal') due = n.tax === 'gst' ? addMonths(date, 3) : addDays(date, 30);
+    else if (ev.due && typeof ev.due === 'object') { const d = ev.due as any; due = d.months ? addMonths(date, d.months) : addDays(date, d.days); }
     if (!touched.next_due) mv('next_due').value = (due || '').slice(0, 10);
     if (!touched.next_action) mv('next_action').value = ev.next === null ? (n.next_action || '') : ev.next;
   }
@@ -588,7 +605,7 @@ import '../styles/detail.css';
   mvForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const v = readForm(mvForm);
-    const body: Record<string, any> = { revision: n.revision, event: v.event, event_date: v.event_date, notes: v.notes, next_action: v.next_action, next_due: v.next_due };
+    const body: Record<string, any> = { revision: n.revision, event: v.event, event_date: v.event_date, notes: v.notes, next_action: v.next_action, next_due: v.next_due, internal_due: v.internal_due };
     const ask = currentEvent()?.ask || [];
     for (const k of ['ref', 'hearing_date', 'outcome', 'demand_amount']) if (ask.includes(k)) body[k] = v[k];
     const res = await submitting(mvForm, document.getElementById('mvSave') as HTMLButtonElement, () => api(`/notices/${id}/events`, { method: 'POST', body }));

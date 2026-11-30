@@ -314,6 +314,20 @@ const migrations = [
       'ALTER TABLE sessions ADD COLUMN vault_until DATETIME NULL',
     ],
   },
+  {
+    version: 10,
+    name: 'notices: internal due date and current status',
+    sql: [
+      `ALTER TABLE notices
+        ADD COLUMN internal_due DATE NULL AFTER next_due,
+        ADD COLUMN status_code VARCHAR(30) NULL AFTER stage,
+        ADD COLUMN status_label VARCHAR(120) NULL AFTER status_code`,
+      'ALTER TABLE notice_events ADD COLUMN internal_due DATE NULL AFTER next_due',
+      // Existing notices: current status = their latest movement.
+      `UPDATE notices n JOIN notice_events e ON e.id = (SELECT MAX(id) FROM notice_events WHERE notice_id = n.id AND event <> 'note')
+          SET n.status_code = e.event, n.status_label = e.label`,
+    ],
+  },
 ];
 
 async function migrate(log = console.log) {

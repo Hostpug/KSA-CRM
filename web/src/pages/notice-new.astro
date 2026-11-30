@@ -69,8 +69,9 @@ import '../styles/wizard.css';
           <span></span>
           <label class="field"><span>Notice date</span><input name="notice_date" type="date" /></label>
           <label class="field"><span>Received on</span><input name="received_date" type="date" /></label>
-          <label class="field span-2 due-field"><span>Reply due <em>*</em></span><input name="next_due" type="date" />
-            <span class="hint" id="dueHint">Pick the notice type to suggest a date. Always use the date printed on the notice.</span></label>
+          <label class="field due-field"><span>Reply due <em>*</em></span><input name="next_due" type="date" /></label>
+          <label class="field"><span>Internal due date <small class="opt-tag">optional</small></span><input name="internal_due" type="date" /></label>
+          <p class="hint span-2 due-hint" id="dueHint">Pick the notice type to suggest a date. Always use the date printed on the notice. The internal due date is the team's own target, ahead of it.</p>
         </div>
       </section>
 
@@ -146,7 +147,8 @@ import '../styles/wizard.css';
   .seg-mini span { display: block; padding: 6px 12px; border-radius: 8px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
   .seg-mini input:checked + span { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
   .seg-mini input:focus-visible + span { outline: 2px solid var(--accent); }
-  .due-field input { max-width: 260px; }
+  .due-hint { margin: -6px 0 0; font-size: 12.5px; color: var(--muted); }
+  .opt-tag { font-weight: 500; color: var(--muted); font-size: 11.5px; margin-left: 4px; }
   .total-box b { font-size: 20px; margin-top: 8px; display: block; font-variant-numeric: tabular-nums; }
   .review-h { margin-top: 22px !important; }
   .bill-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -359,6 +361,7 @@ import '../styles/wizard.css';
       if (v.notice_date && v.notice_date > todayIST()) e.notice_date = 'Notice date cannot be in the future.';
       if (v.notice_date && v.received_date && v.received_date < v.notice_date) e.received_date = 'Received on cannot be before the notice date.';
       if (!v.next_due) e.next_due = 'Enter the reply due date from the notice.';
+      if (v.internal_due && v.received_date && v.internal_due < v.received_date) e.internal_due = 'The internal due date cannot be before the notice was received.';
     }
     if (name === 'review') {
       if (billChoice() === 'so' && v.bill_fee.trim() && !isMoney(v.bill_fee)) e.bill_fee = 'Numbers only, e.g. 5000';
@@ -414,7 +417,7 @@ import '../styles/wizard.css';
       row('Section', esc([v.section, tax === 'it' ? `IT Act ${form.querySelector<HTMLInputElement>('input[name=act]:checked')?.value}` : ''].filter(Boolean).join(' · ')), 1),
       row('Reference / DIN', esc(v.ref_no), 1),
       row(T.period, esc(v.period), 1),
-      row('Reply due', v.next_due ? `<b>${esc(dateOnly(v.next_due))}</b>` : '', 1),
+      row('Reply due', v.next_due ? `<b>${esc(dateOnly(v.next_due))}</b>${v.internal_due ? ` <span class="muted small">· internal ${esc(dateOnly(v.internal_due))}</span>` : ''}` : '', 1),
       row('Issue', esc(v.subject), 2),
       row('Officer', esc(officerLine(v)), 2),
       row('Amount involved', amt ? esc(rupees(amt)) : '', 2),
@@ -446,7 +449,7 @@ import '../styles/wizard.css';
   async function save() {
     const v = readForm(form);
     const body: Record<string, any> = { tax, client_id: picker.get().client_id };
-    for (const k of ['tax_id', 'type_code', 'section', 'ref_no', 'period', 'subject', 'officer_name', 'officer_designation', 'officer_location', 'tax_amount', 'interest_amount', 'penalty_amount', 'notice_date', 'received_date', 'next_due', 'hearing_date', 'assigned_to', 'reviewer_id', 'notes']) body[k] = v[k];
+    for (const k of ['tax_id', 'type_code', 'section', 'ref_no', 'period', 'subject', 'officer_name', 'officer_designation', 'officer_location', 'tax_amount', 'interest_amount', 'penalty_amount', 'notice_date', 'received_date', 'next_due', 'internal_due', 'hearing_date', 'assigned_to', 'reviewer_id', 'notes']) body[k] = v[k];
     if (tax === 'it') body.act = form.querySelector<HTMLInputElement>('input[name=act]:checked')?.value;
     nextBtn.classList.add('loading');
     try {

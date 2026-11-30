@@ -63,11 +63,6 @@ const APPEAL = {
 };
 const RECTIFY = { gst: 'Rectification sought · Sec 161', it: 'Rectification sought · Sec 154' };
 
-/**
- * Movements that can be recorded. stage: new stage (null = unchanged).
- * ask: extra fields shown. due: default next-action date (days after the event date)
- * or 'reply' (keeps the reply due date) / 'hearing' / 'appeal' / null (clear).
- */
 /** What filing the reply means, in words: "file ASMT-11", "file the submission", "pay / rectify". */
 function todo(type) {
   const r = type?.reply || 'Reply';
@@ -77,28 +72,99 @@ function todo(type) {
 }
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function events(tax, type) {
+/*
+ * Movements ("statuses") that can be recorded on a notice.
+ *  stage   new stage (null = unchanged; a non-closed stage on a closed notice reopens it)
+ *  due     default next-action date: number = days after the movement, 'ask' = must be entered,
+ *          'keep' = unchanged, 'reply' = the reply due date, 'hearing' = the hearing date,
+ *          { months } / { days } = a statutory deadline counted from the movement date, null = cleared
+ *  ask     extra fields: ref, hearing_date, outcome, demand_amount
+ *  tag     what kind of step it is: receive | reply | hearing | order | appeal | close | note
+ *  outcome default outcome text (orders / closures)
+ *  after   the statuses usually recorded next (shown as quick buttons)
+ */
+
+// GST: the firm's own status list, exactly as worded by the firm.
+const GST_EVENTS = [
+  { code: 'note', label: 'Follow-up / internal note recorded', stage: null, due: 'keep', tag: 'note', next: null, after: [] },
+  { code: 'asmt10_recd', label: 'ASMT-10 received', stage: 3, due: 'ask', ask: ['ref'], tag: 'receive', next: 'Prepare and file ASMT-11', after: ['asmt11_filed'] },
+  { code: 'asmt11_filed', label: 'ASMT-11 filed', stage: 4, due: 15, ask: ['ref'], tag: 'reply', next: 'Follow up for ASMT-12 / closure', after: ['asmt12_dropped', 'drc01a_recd', 'drc01_recd', 'rem1'] },
+  { code: 'asmt12_dropped', label: 'ASMT-12 / scrutiny dropped', stage: 8, due: null, ask: ['ref'], tag: 'close', outcome: 'Dropped / no demand', next: '', after: [] },
+  { code: 'drc01a_recd', label: 'DRC-01A received', stage: 3, due: 'ask', ask: ['ref'], tag: 'receive', next: 'File DRC-01A Part B (pay or contest)', after: ['drc01a_b_filed'] },
+  { code: 'drc01a_b_filed', label: 'DRC-01A Part B filed', stage: 4, due: 15, ask: ['ref'], tag: 'reply', next: 'Watch for DRC-01 / SCN', after: ['drc01_recd', 'drc05_dropped'] },
+  { code: 'drc01_recd', label: 'DRC-01 / SCN received', stage: 3, due: 'ask', ask: ['ref'], tag: 'receive', next: 'File the DRC-06 reply', after: ['drc06_filed', 'rem1', 'adj_hearing'] },
+  { code: 'drc06_filed', label: 'DRC-06 filed', stage: 4, due: 15, ask: ['ref'], tag: 'reply', next: 'Follow up; watch for the hearing notice', after: ['adj_hearing', 'order_drc07', 'drc05_dropped'] },
+  { code: 'rem1', label: 'Reminder 1 received', stage: 3, due: 'ask', ask: ['ref'], tag: 'receive', next: 'Reply before the reminder deadline', after: ['drc06_filed', 'asmt11_filed', 'rem2'] },
+  { code: 'rem2', label: 'Reminder 2 received', stage: 3, due: 'ask', ask: ['ref'], tag: 'receive', next: 'Reply before the reminder deadline', after: ['drc06_filed', 'asmt11_filed', 'rem3'] },
+  { code: 'rem3', label: 'Reminder 3 received', stage: 3, due: 'ask', ask: ['ref'], tag: 'receive', next: 'Reply before the reminder deadline', after: ['drc06_filed', 'adj_hearing', 'order_drc07'] },
+  { code: 'adj_hearing', label: 'Adjudication hearing posted', stage: 5, due: 'hearing', ask: ['hearing_date'], tag: 'hearing', next: 'Attend the adjudication hearing', after: ['adj_attended'] },
+  { code: 'adj_attended', label: 'Adjudication hearing attended', stage: 5, due: 15, tag: 'reply', next: 'Await the order (DRC-07)', after: ['order_drc07', 'drc05_dropped'] },
+  { code: 'order_drc07', label: 'Order / DRC-07 communicated', stage: 6, due: { months: 3 }, ask: ['ref', 'outcome', 'demand_amount'], tag: 'order', next: 'Decide: pay, rectify (Sec 161) or file APL-01 within 3 months', after: ['apl01_filed', 'closed'] },
+  { code: 'drc05_dropped', label: 'DRC-05 / proceedings dropped', stage: 8, due: null, ask: ['ref'], tag: 'close', outcome: 'Dropped / no demand', next: '', after: [] },
+  { code: 'apl01_filed', label: 'APL-01 appeal filed', stage: 7, due: 30, ask: ['ref'], tag: 'appeal', next: 'Await the APL-02 acknowledgement', after: ['apl02_recd'] },
+  { code: 'apl02_recd', label: 'APL-02 acknowledgement received', stage: 7, due: 30, ask: ['ref'], tag: 'receive', next: 'Await the appeal hearing', after: ['appeal_hearing'] },
+  { code: 'appeal_hearing', label: 'Appeal hearing posted', stage: 7, due: 'hearing', ask: ['hearing_date'], tag: 'hearing', next: 'Attend the appeal hearing', after: ['appeal_attended'] },
+  { code: 'appeal_attended', label: 'Appeal submissions filed / hearing attended', stage: 7, due: 30, tag: 'reply', next: 'Await the appeal order (APL-04)', after: ['apl04_unfav', 'apl04_fav'] },
+  { code: 'apl04_unfav', label: 'Appeal order / APL-04 unfavourable', stage: 6, due: { months: 3 }, ask: ['ref', 'demand_amount'], tag: 'order', outcome: 'Appeal rejected', next: 'Decide: GSTAT appeal within 3 months, or pay and close', after: ['gstat_filed', 'closed'] },
+  { code: 'apl04_fav', label: 'Appeal order / APL-04 favourable', stage: 6, due: 30, ask: ['ref'], tag: 'order', outcome: 'Appeal allowed', next: 'Track relief / refund, then close', after: ['closed'] },
+  { code: 'gstat_filed', label: 'GSTAT appeal filed', stage: 7, due: 30, ask: ['ref'], tag: 'appeal', next: 'Await the GSTAT hearing', after: ['gstat_hearing'] },
+  { code: 'gstat_hearing', label: 'GSTAT hearing posted', stage: 7, due: 'hearing', ask: ['hearing_date'], tag: 'hearing', next: 'Attend the GSTAT hearing', after: ['gstat_attended'] },
+  { code: 'gstat_attended', label: 'GSTAT submissions filed / hearing attended', stage: 7, due: 30, tag: 'reply', next: 'Await the GSTAT order', after: ['gstat_unfav', 'gstat_fav'] },
+  { code: 'gstat_unfav', label: 'GSTAT order unfavourable', stage: 6, due: { days: 180 }, ask: ['ref', 'demand_amount'], tag: 'order', outcome: 'GSTAT appeal rejected', next: 'Decide: High Court appeal within 180 days, or pay and close', after: ['hc_filed', 'closed'] },
+  { code: 'gstat_fav', label: 'GSTAT order favourable', stage: 6, due: 30, ask: ['ref'], tag: 'order', outcome: 'GSTAT appeal allowed', next: 'Track relief / refund, then close', after: ['closed'] },
+  { code: 'hc_filed', label: 'High Court petition / appeal filed', stage: 7, due: 30, ask: ['ref'], tag: 'appeal', next: 'Await the High Court hearing', after: ['hc_hearing'] },
+  { code: 'hc_hearing', label: 'High Court hearing posted', stage: 7, due: 'hearing', ask: ['hearing_date'], tag: 'hearing', next: 'Attend the High Court hearing', after: ['hc_attended'] },
+  { code: 'hc_attended', label: 'High Court submissions filed / hearing attended', stage: 7, due: 30, tag: 'reply', next: 'Await the High Court order', after: ['hc_order'] },
+  { code: 'hc_order', label: 'High Court order received', stage: 6, due: 30, ask: ['ref', 'outcome', 'demand_amount'], tag: 'order', next: 'Record the next step', after: ['remand', 'closed'] },
+  { code: 'remand', label: 'Remand ordered', stage: 3, due: 'ask', ask: ['ref'], tag: 'receive', next: 'Prepare submissions for the remand proceedings', after: ['drc06_filed', 'adj_hearing'] },
+  { code: 'closed', label: 'Closed / relief completed', stage: 8, due: null, ask: ['outcome'], tag: 'close', outcome: 'Relief completed', next: '', after: [] },
+];
+// The GST status a new notice starts with, by notice form.
+const GST_START = { 'ASMT-10': 'asmt10_recd', 'DRC-01A': 'drc01a_recd', 'DRC-01': 'drc01_recd' };
+
+function itEvents(type) {
   const reply = type?.reply || 'Reply';
   return [
-    { code: 'docs_requested', label: 'Documents requested from client', stage: 2, due: 3, next: 'Follow up with the client for documents' },
-    { code: 'docs_received', label: 'Documents received from client', stage: 3, due: 'reply', next: cap(todo(type)) },
-    { code: 'extension', label: 'Adjournment / extension sought', stage: null, due: 'ask', ask: ['ref'], next: 'Reply by the extended date' },
-    { code: 'reply_filed', label: `Reply filed · ${reply}`, stage: 4, due: 15, ask: ['ref'], next: 'Follow up with the department' },
-    { code: 'further_notice', label: 'Further notice / query received', stage: 3, due: 'ask', ask: ['ref'], next: 'Prepare the reply' },
-    { code: 'hearing', label: 'Personal hearing scheduled', stage: 5, due: 'hearing', ask: ['hearing_date'], next: 'Attend the hearing' },
-    { code: 'hearing_done', label: 'Hearing attended / written submission', stage: 5, due: 15, next: 'Await the order' },
-    { code: 'order', label: 'Order received', stage: 6, due: 'appeal', ask: ['ref', 'outcome', 'demand_amount'], next: 'Decide: accept and pay, rectify or appeal' },
-    { code: 'paid', label: 'Demand paid', stage: 8, due: null, ask: ['ref'], next: '' },
-    { code: 'appeal', label: APPEAL[tax].label, stage: 7, due: 30, ask: ['ref'], next: 'Track the appeal hearing' },
-    { code: 'rectification', label: RECTIFY[tax], stage: 7, due: 30, ask: ['ref'], next: 'Follow up on the rectification' },
-    { code: 'closed', label: 'Closed · no further action', stage: 8, due: null, ask: ['outcome'], next: '' },
-    { code: 'reopen', label: 'Reopen', stage: 3, due: 'ask', next: 'Prepare the reply' },
-    { code: 'note', label: 'Note / follow-up call', stage: null, due: 'keep', next: null },
+    { code: 'docs_requested', label: 'Documents requested from client', stage: 2, due: 3, next: 'Follow up with the client for documents', after: ['docs_received'] },
+    { code: 'docs_received', label: 'Documents received from client', stage: 3, due: 'reply', next: cap(todo(type)), after: ['reply_filed', 'extension'] },
+    { code: 'extension', label: 'Adjournment / extension sought', stage: null, due: 'ask', ask: ['ref'], next: 'Reply by the extended date', after: ['reply_filed'] },
+    { code: 'reply_filed', label: `Reply filed · ${reply}`, stage: 4, due: 15, ask: ['ref'], tag: 'reply', next: 'Follow up with the department', after: ['hearing', 'order', 'further_notice'] },
+    { code: 'further_notice', label: 'Further notice / query received', stage: 3, due: 'ask', ask: ['ref'], tag: 'receive', next: 'Prepare the reply', after: ['reply_filed', 'extension'] },
+    { code: 'hearing', label: 'Personal hearing scheduled', stage: 5, due: 'hearing', ask: ['hearing_date'], tag: 'hearing', next: 'Attend the hearing', after: ['hearing_done'] },
+    { code: 'hearing_done', label: 'Hearing attended / written submission', stage: 5, due: 15, tag: 'reply', next: 'Await the order', after: ['order'] },
+    { code: 'order', label: 'Order received', stage: 6, due: 'appeal', ask: ['ref', 'outcome', 'demand_amount'], tag: 'order', next: 'Decide: accept and pay, rectify or appeal', after: ['appeal', 'paid', 'rectification', 'closed'] },
+    { code: 'paid', label: 'Demand paid', stage: 8, due: null, ask: ['ref'], tag: 'close', outcome: 'Demand paid', next: '', after: [] },
+    { code: 'appeal', label: APPEAL.it.label, stage: 7, due: 30, ask: ['ref'], tag: 'appeal', next: 'Track the appeal hearing', after: ['order', 'closed'] },
+    { code: 'rectification', label: RECTIFY.it, stage: 7, due: 30, ask: ['ref'], next: 'Follow up on the rectification', after: ['order', 'closed'] },
+    { code: 'closed', label: 'Closed · no further action', stage: 8, due: null, ask: ['outcome'], tag: 'close', next: '', after: [] },
+    { code: 'reopen', label: 'Reopen', stage: 3, due: 'ask', tag: 'receive', next: 'Prepare the reply', after: ['reply_filed'] },
+    { code: 'note', label: 'Note / follow-up call', stage: null, due: 'keep', tag: 'note', next: null, after: [] },
   ];
 }
 
-const OUTCOMES = ['Dropped / no demand', 'Accepted (no change)', 'Demand confirmed', 'Demand partly confirmed', 'Registration cancelled', 'Refund rejected', 'Other'];
+function events(tax, type) {
+  return tax === 'gst' ? GST_EVENTS : itEvents(type);
+}
+
+/** Code + label of the movement recorded when a notice is created. */
+function startEvent(tax, typeCode) {
+  const code = tax === 'gst' && GST_START[typeCode];
+  const ev = code && GST_EVENTS.find((e) => e.code === code);
+  return ev ? { code: ev.code, label: ev.label } : { code: 'received', label: `${typeCode} received` };
+}
+
+/** Quick next steps after a movement (or after creation). */
+function suggestions(tax, lastCode, stage) {
+  const list = events(tax, null);
+  const ev = list.find((e) => e.code === lastCode);
+  if (ev && ev.after && ev.after.length) return ev.after;
+  if (tax === 'gst') return stage === 8 ? ['note'] : ['note', 'closed'];
+  return ({ 1: ['docs_requested', 'reply_filed', 'extension'], 2: ['docs_received', 'extension'], 3: ['reply_filed', 'extension'],
+    4: ['hearing', 'order', 'further_notice'], 5: ['hearing_done', 'order'], 6: ['appeal', 'paid', 'rectification', 'closed'], 7: ['order', 'closed'], 8: ['reopen'] })[stage] || [];
+}
+
+const OUTCOMES = ['Dropped / no demand', 'Accepted (no change)', 'Demand confirmed', 'Demand partly confirmed', 'Appeal allowed', 'Appeal rejected', 'Remanded', 'Registration cancelled', 'Refund rejected', 'Relief completed', 'Other'];
 
 const typeOf = (tax, code) => (TYPES[tax] || []).find((t) => t.code === code) || null;
 
-module.exports = { STAGES, OPEN, TYPES, APPEAL, OUTCOMES, events, typeOf, todo };
+module.exports = { STAGES, OPEN, TYPES, APPEAL, OUTCOMES, events, typeOf, todo, startEvent, suggestions };

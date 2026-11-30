@@ -4,7 +4,10 @@ import { todayIST } from './stages';
 
 export type Tax = 'gst' | 'it';
 export type NType = { code: string; name: string; section: string; reply: string; days: number; group: string };
-export type NEvent = { code: string; label: string; stage: number | null; due: number | string | null; ask?: string[]; next: string | null };
+export type NEvent = {
+  code: string; label: string; stage: number | null; due: number | string | { months?: number; days?: number } | null;
+  ask?: string[]; next: string | null; tag?: string; outcome?: string; after?: string[];
+};
 export type Meta = {
   stages: Record<string, string>;
   types: Record<Tax, NType[]>;
@@ -26,7 +29,9 @@ export const NSTAGES: Record<number, string> = {
   5: 'Hearing', 6: 'Order received', 7: 'Appeal / rectification', 8: 'Closed',
 };
 const STAGE_TONE: Record<number, string> = { 1: 'blue', 2: 'amber', 3: 'blue', 4: 'green', 5: 'violet', 6: 'amber', 7: 'violet', 8: '' };
-export const noticeBadge = (stage: number) => `<span class="badge stage ${STAGE_TONE[stage] ?? ''}">${esc(NSTAGES[stage] || '')}</span>`;
+/** Badge showing the current status (e.g. "DRC-06 filed"), coloured by its stage. */
+export const noticeBadge = (stage: number, label?: string | null) =>
+  `<span class="badge stage ${STAGE_TONE[stage] ?? ''}" title="${esc(NSTAGES[stage] || '')}">${esc(label || NSTAGES[stage] || '')}</span>`;
 
 /** "3 days overdue" / "Due today" / "in 5 days", with a tone class. */
 export function dueInfo(n: { next_due?: string | null; days_left?: number | null; stage: number }) {
