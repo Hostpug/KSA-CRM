@@ -50,9 +50,12 @@ export const addDays = (iso: string, n: number) => {
   return d.toISOString().slice(0, 10);
 };
 export const addMonths = (iso: string, n: number) => {
-  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`);
-  d.setUTCMonth(d.getUTCMonth() + n);
-  return d.toISOString().slice(0, 10);
+  // Calendar months, clamped to the last day of the target month (31 Jan + 3 months = 30 Apr, not 1 May).
+  const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1 + n, 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  t.setUTCDate(Math.min(d, last));
+  return t.toISOString().slice(0, 10);
 };
 
 /** Common officer designations (suggestions only; any text is allowed). */

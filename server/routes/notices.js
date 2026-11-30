@@ -91,7 +91,14 @@ function handleError(res, err) {
 }
 
 const addDays = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const addMonths = (iso, n) => { const d = new Date(`${iso}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
+const addMonths = (iso, n) => {
+  // Calendar months, clamped to the last day of the target month (31 Jan + 3 months = 30 Apr, not 1 May).
+  const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+  const t = new Date(Date.UTC(y, m - 1 + n, 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  t.setUTCDate(Math.min(d, last));
+  return t.toISOString().slice(0, 10);
+};
 const appealDue = (tax, orderDate) => (cat.APPEAL[tax].months ? addMonths(orderDate, cat.APPEAL[tax].months) : addDays(orderDate, cat.APPEAL[tax].days));
 
 async function checkRefs(t, rec, errors) {

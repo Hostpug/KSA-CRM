@@ -46,21 +46,18 @@ import Icon from '../components/Icon.astro';
     <div class="card-body"><div class="team-list" id="teamList"><div class="skel line"></div><div class="skel line"></div></div></div>
   </section>
 
-  <div class="grid two">
-    <section class="card">
-      <div class="card-head"><h2>My work</h2><a class="small" href="/work?view=mine">View all</a></div>
-      <ul class="list" id="myWork"><li><div class="skel row"></div></li><li><div class="skel row"></div></li></ul>
-    </section>
-    <section class="card">
-      <div class="card-head"><h2 id="activityTitle">Recent activity</h2></div>
-      <div class="card-body"><ul class="timeline" id="activity"><li><div class="skel line"></div><div class="skel line"></div></li></ul></div>
-    </section>
-  </div>
+  <section class="card mywork-card">
+    <div class="card-head">
+      <div><h2>My work</h2><p class="muted small" id="myWorkSub">Tasks and notices assigned to you</p></div>
+      <a class="small" href="/work?view=mine">View all</a>
+    </div>
+    <div class="card-body"><ul class="mw-list" id="myWork"><li><div class="skel line"></div></li><li><div class="skel line"></div></li></ul></div>
+  </section>
 
 </Layout>
 
 <style>
-  .grid.two { margin-top: 16px; }
+  .mywork-card { margin-top: 16px; }
   .stat { color: inherit; text-decoration: none !important; }
   .od .ic { background: var(--danger-soft); color: var(--danger); }
   .quick-new { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
@@ -102,7 +99,11 @@ import Icon from '../components/Icon.astro';
     .inv .amt { grid-row: 1 / span 2; grid-column: 2; }
   }
   .team-card { margin-top: 16px; }
-  .team-card + .grid.two { margin-top: 16px; }
+  .mywork-card .card-head { align-items: flex-start; }
+  .mywork-card .card-head p { margin: 2px 0 0; }
+  .mw-list { list-style: none; margin: 0; padding: 0; }
+  .mw-more { padding: 10px 8px 0; }
+
   .team-card .card-head { flex-wrap: wrap; gap: 10px; align-items: flex-start; }
   .team-card .card-head p { margin: 2px 0 0; }
   .team-list { display: grid; gap: 8px; }
@@ -157,29 +158,31 @@ import Icon from '../components/Icon.astro';
     (document.getElementById('today') as HTMLElement).textContent = new Intl.DateTimeFormat('en-IN', {
       timeZone: 'Asia/Kolkata', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
     }).format(new Date());
-    if (me.user.role === 'staff') (document.getElementById('activityTitle') as HTMLElement).textContent = 'My recent activity';
 
     try {
       const d = await api('/dashboard');
       document.querySelectorAll<HTMLElement>('[data-count]').forEach((el) => countUp(el, d.counts[el.dataset.count!] ?? 0));
 
       const mw = document.getElementById('myWork')!;
-      mw.innerHTML = d.myWork.length
-        ? d.myWork.map((w: any) => `
-            <li><a class="list-item" href="/engagement?id=${w.id}">
-              <span class="main-col"><span class="t">${esc(w.display_name)}</span>
-                <span class="s">${esc(w.service)}${w.due_date ? ` · <span class="${w.overdue ? 'overdue-text' : ''}">due ${esc(dateOnly(w.due_date))}</span>` : ''}</span></span>
-              ${w.review ? '<span class="badge violet">To review</span>' : stageBadge(w.stage)}
-              ${icon('chevron', 'chev')}
-            </a></li>`).join('')
-        : `<li>${emptyState('check', 'Nothing assigned to you', 'Work allotted to you will show up here.')}</li>`;
-      reveal(mw);
-
-      const act = document.getElementById('activity')!;
-      act.innerHTML = d.activity.length
-        ? d.activity.map((a: any) => `<li><div>${esc(a.summary || a.action)}</div><div class="when">${esc(a.actor_name || 'System')} · ${esc(ago(a.at))}</div></li>`).join('')
-        : '<li class="muted">Nothing yet.</li>';
-      reveal(act);
+      const items = d.myWork as any[];
+      const od = items.filter((x) => x.overdue).length;
+      document.getElementById('myWorkSub')!.textContent = items.length
+        ? `${items.length} open · ${od ? `${od} overdue` : 'nothing overdue'}`
+        : 'Tasks and notices assigned to you';
+      mw.innerHTML = items.length
+        ? items.slice(0, 12).map((x: any) => {
+          const d2 = x.days_left;
+          const due = !x.due ? { t: 'No due date', c: '' } : d2 < 0 ? { t: `${-d2} day${d2 === -1 ? '' : 's'} overdue`, c: 'red' }
+            : d2 === 0 ? { t: 'Due today', c: 'red' } : d2 <= 3 ? { t: `Due ${dateOnly(x.due)} · in ${d2} day${d2 === 1 ? '' : 's'}`, c: 'amber' } : { t: `Due ${dateOnly(x.due)}`, c: '' };
+          const href = x.kind === 'task' ? `/engagement?id=${x.id}` : `/notice?id=${x.id}`;
+          return `<li><a class="tm-item" href="${href}">
+            <span class="kind ${x.kind}">${esc(x.ref || 'Task')}</span>
+            <span class="txt"><b>${esc(x.client || '—')}</b><span>${esc([x.title, x.review ? 'to review' : x.status].filter(Boolean).join(' · '))}</span></span>
+            <span class="due ${due.c}">${esc(due.t)}${x.internal_due ? `<br><span class="muted">internal ${esc(dateOnly(x.internal_due))}</span>` : ''}</span>
+          </a></li>`;
+        }).join('') + (items.length > 12 ? `<li class="mw-more muted small">+ ${items.length - 12} more · <a href="/work?view=mine">tasks</a> · <a href="/gst-notices?view=mine">GST notices</a> · <a href="/it-notices?view=mine">income tax notices</a></li>` : '')
+        : `<li>${emptyState('check', 'Nothing assigned to you', 'Tasks and notices allotted to you will show up here.')}</li>`;
+      mw.querySelectorAll<HTMLElement>('.tm-item').forEach((a, i) => a.style.setProperty('--i', String(Math.min(i, 12))));
     } catch (err) { toastError(err); }
     if (me.user.role === 'owner' || me.user.role === 'admin') { loadBilling(); loadTeam(); }
   });

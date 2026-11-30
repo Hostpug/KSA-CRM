@@ -8,8 +8,8 @@ const router = express.Router();
 const TODAY_IST = 'DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE)';
 
 router.get('/', async (req, res) => {
-  const manager = req.user.role === 'owner' || req.user.role === 'admin';
-  const [counts, myWork, activity] = await Promise.all([
+  const me = req.user.id;
+  const [counts, tasks, notices] = await Promise.all([
     db.one(
       `SELECT
          (SELECT COUNT(*) FROM engagements WHERE stage IN (0,1)) AS leads,
@@ -18,26 +18,41 @@ router.get('/', async (req, res) => {
          (SELECT COUNT(*) FROM engagements WHERE stage = 8) AS delivered,
          (SELECT COUNT(*) FROM clients WHERE active = 1) AS clients`
     ),
-    // My work: assigned to me (stages 3–7) or waiting for my review.
+    // My tasks: assigned to me (stages 3–7) or waiting for my review.
     db.q(
-      `SELECT g.id, g.stage, g.service, g.so_no, g.due_date, COALESCE(c.name, g.prospect_name) AS display_name,
+      `SELECT g.id, g.stage, g.service, g.so_no, g.due_date, COALESCE(c.name, g.prospect_name) AS client_name,
               (g.due_date IS NOT NULL AND g.due_date < ${TODAY_IST}) AS overdue,
-              (g.stage = 7 AND g.reviewer_id = ?) AS review
+              DATEDIFF(g.due_date, ${TODAY_IST}) AS days_left,
+              (g.stage = 7 AND g.reviewer_id = ? AND (g.assigned_to IS NULL OR g.assigned_to <> ?)) AS review
          FROM engagements g LEFT JOIN clients c ON c.id = g.client_id
-        WHERE (g.stage BETWEEN 3 AND 7 AND g.assigned_to = ?) OR (g.stage = 7 AND g.reviewer_id = ?)
-        ORDER BY g.due_date IS NULL, g.due_date, g.updated_at DESC
-        LIMIT 8`,
-      [req.user.id, req.user.id, req.user.id]
+        WHERE (g.stage BETWEEN 3 AND 7 AND g.assigned_to = ?) OR (g.stage = 7 AND g.reviewer_id = ?)`,
+      [me, me, me, me]
     ),
-    manager
-      ? db.q('SELECT id, at, actor_name, action, summary FROM audit_log WHERE action NOT LIKE ? ORDER BY id DESC LIMIT 8', ['auth.%'])
-      : db.q('SELECT id, at, actor_name, action, summary FROM audit_log WHERE actor_id = ? AND action NOT LIKE ? ORDER BY id DESC LIMIT 8', [req.user.id, 'auth.%']),
+    // My notices: open notices assigned to me.
+    db.q(
+      `SELECT n.id, n.tax, n.type_code, n.subject, n.stage, n.status_label, n.next_due, n.internal_due, c.name AS client_name,
+              (n.next_due IS NOT NULL AND n.next_due < ${TODAY_IST}) AS overdue,
+              DATEDIFF(n.next_due, ${TODAY_IST}) AS days_left
+         FROM notices n JOIN clients c ON c.id = n.client_id
+        WHERE n.stage < 8 AND n.assigned_to = ?`,
+      [me]
+    ),
   ]);
   const n = (v) => Number(v || 0);
+  const days = (v) => (v === null || v === undefined ? null : Number(v));
+  const myWork = [
+    ...tasks.map((t) => ({
+      kind: 'task', id: t.id, ref: t.so_no, client: t.client_name, title: t.service, status: STAGES[t.stage], stage: Number(t.stage),
+      due: t.due_date, overdue: !!Number(t.overdue), days_left: days(t.days_left), review: !!Number(t.review),
+    })),
+    ...notices.map((x) => ({
+      kind: 'notice', id: x.id, ref: x.type_code, tax: x.tax, client: x.client_name, title: x.subject, status: x.status_label, stage: Number(x.stage),
+      due: x.next_due, internal_due: x.internal_due, overdue: !!Number(x.overdue), days_left: days(x.days_left),
+    })),
+  ].sort((a, b) => (a.due ? 0 : 1) - (b.due ? 0 : 1) || String(a.due || '').localeCompare(String(b.due || '')));
   res.json({
     counts: { leads: n(counts.leads), active: n(counts.active), overdue: n(counts.overdue), delivered: n(counts.delivered), clients: n(counts.clients) },
-    myWork: myWork.map((w) => ({ ...w, stage: Number(w.stage), stage_label: STAGES[w.stage], overdue: !!Number(w.overdue), review: !!Number(w.review) })),
-    activity: activity.map((a) => ({ ...a, id: Number(a.id) })),
+    myWork,
   });
 });
 
