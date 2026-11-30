@@ -2,6 +2,7 @@ import { api, setCsrf } from './api';
 import { initials, ROLE_LABEL, initSheets } from './ui';
 import { suggest, DESIGNATIONS } from './suggest';
 import { loadCatalog, servicesFor } from './services';
+import { initDatePicker } from './datepicker';
 
 export type Me = {
   user: { id: number; name: string; email: string; role: 'owner' | 'admin' | 'staff'; designation: string | null; mustChangePassword: boolean };
@@ -64,6 +65,7 @@ function chrome() {
     onScroll();
   }
   initSheets();
+  initDatePicker();
   // Sign out from anywhere (sidebar button, phone account menu, profile page).
   document.addEventListener('click', async (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-signout]');
