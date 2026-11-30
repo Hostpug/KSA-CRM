@@ -1,4 +1,4 @@
-import{r as f}from"./Layout.astro_astro_type_script_index_0_lang.C1g0NLio.js";import{u as g,b as p,t as h,e as l,i as u}from"./ui.BMHAunDo.js";let a=[],y=!1;const r=document.getElementById("cedList"),$=document.getElementById("cedState"),v=document.getElementById("cedSave"),i=(t=!0)=>{y=t,$.textContent=t?"Unsaved changes":""};function d(t=-1){r.innerHTML=a.map((e,s)=>`
+import{r as f}from"./Layout.astro_astro_type_script_index_0_lang.Cb71Nwzh.js";import{v as g,b as p,t as h,e as l,i as u}from"./ui.uoV02-NQ.js";let a=[],y=!1;const r=document.getElementById("cedList"),$=document.getElementById("cedState"),v=document.getElementById("cedSave"),i=(t=!0)=>{y=t,$.textContent=t?"Unsaved changes":""};function d(t=-1){r.innerHTML=a.map((e,s)=>`
       <div class="ced" data-c="${s}">
         <div class="ced-head">
           <input class="ced-name" value="${l(e.name)}" maxlength="40" aria-label="Category name" placeholder="Category name" />

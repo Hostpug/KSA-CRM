@@ -672,3 +672,6 @@ table.items tr.total td { border-bottom: 0; font-weight: 750; font-size: 16px; }
 .dp-foot button:disabled { opacity: .4; cursor: not-allowed; }
 
 .opt-tag { font-weight: 500; color: var(--muted); font-size: 11.5px; margin-left: 4px; }
+
+/* Cards scrolled into view stop below the sticky top bar. */
+.card { scroll-margin-top: 84px; }
