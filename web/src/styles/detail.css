@@ -53,7 +53,10 @@
 
   /* Body */
   .eg-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-  .eg-col { display: grid; gap: 16px; min-width: 0; }
+  .eg-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
+  .eg-grid > *, .eg-col > *, .eg-facts > * { min-width: 0; }
+  .ln-status { display: block; margin-top: 6px; }
+  .ln-status .badge { white-space: normal; }
   .eg-col > .card:nth-child(2) { animation-delay: 80ms; }
   .eg-details { margin: 0; display: grid; gap: 0; }
   .eg-details > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); }

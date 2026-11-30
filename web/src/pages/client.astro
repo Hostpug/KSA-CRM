@@ -220,7 +220,7 @@ import VaultSheets from '../components/VaultSheets.astro';
       ul.innerHTML = items.length
         ? items.map((n: any) => {
           const d = dueInfo(n);
-          return `<li><a class="list-item" href="/notice?id=${n.id}">
+          return `<li><a class="list-item wrap" href="/notice?id=${n.id}">
               <span class="main-col"><span class="t"><span class="form-tag">${esc(n.type_code)}</span>${esc(n.subject)}</span>
                 <span class="s">${esc([n.tax === 'gst' ? 'GST' : 'Income tax', n.period].filter(Boolean).join(' · '))}${n.next_due && n.stage !== 8 ? ` · <span class="due ${d.tone}">${esc(d.text)}</span>` : ''}</span></span>
               ${noticeBadge(n.stage, n.status_label)}
