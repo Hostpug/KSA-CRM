@@ -619,8 +619,9 @@ table.items tr.total td { border-bottom: 0; font-weight: 750; font-size: 16px; }
 @media (min-width: 960px) { .picker-list { scroll-margin-bottom: 90px; } }
 
 /* Official logo (web/public/brand/logo.png or .svg). Shown on a white tile so the colours stay true on the dark sidebar. */
-.brand-logo { flex: none; display: grid; place-items: center; width: 44px; height: 44px; padding: 4px; border-radius: 11px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .15); }
-.brand-logo img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; }
+.brand-logo { flex: none; display: grid; place-items: center; width: 54px; height: 54px; padding: 3px; border-radius: 12px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .15); }
+.brand-logo { overflow: hidden; }
+.brand-logo img { width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; display: block; }
 .topbar .mobile-brand .brand-logo { width: 34px; height: 34px; padding: 3px; border-radius: 9px; }
 .brand-logo.big { width: 72px; height: 72px; padding: 8px; border-radius: 18px; }
 
