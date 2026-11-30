@@ -1,7 +1,6 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import Icon from '../components/Icon.astro';
-import ClientForm from '../components/ClientForm.astro';
 import VaultSheets from '../components/VaultSheets.astro';
 ---
 <Layout title="Client" nav="clients">
@@ -19,7 +18,7 @@ import VaultSheets from '../components/VaultSheets.astro';
         <h1 id="cName"></h1>
         <div class="row small muted" id="cMeta"></div>
       </div>
-      <button class="btn" id="edit" type="button"><Icon name="edit" />Edit</button>
+      <a class="btn" id="edit" href="/client-form"><Icon name="edit" />Edit</a>
     </div>
 
     <div class="quick row reveal" id="quick"></div>
@@ -69,7 +68,6 @@ import VaultSheets from '../components/VaultSheets.astro';
     </section>
   </div>
 
-  <ClientForm />
   <VaultSheets />
 </Layout>
 
@@ -95,22 +93,17 @@ import VaultSheets from '../components/VaultSheets.astro';
   import { ready } from '../lib/boot';
   import { api } from '../lib/api';
   import { esc, ago, dateTime, openSheet, closeSheet, readForm, fillForm, submitting, toast, toastError, copyText, CLIENT_TYPES } from '../lib/ui';
-  import { loadEmployeeOptions, wireClientForm } from '../lib/clientForm';
   import { stageBadge } from '../lib/stages';
   import { noticeBadge, dueInfo } from '../lib/notices';
   import { initVault, rowsHTML, staggerRows, onLockChange, type VItem } from '../lib/vault';
   import { icon, reveal, emptyState, dateOnly } from '../lib/ui';
 
   const id = new URLSearchParams(location.search).get('id');
-  const sheet = document.getElementById('clientSheet') as HTMLDialogElement;
-  const form = document.getElementById('clientForm') as HTMLFormElement;
-  wireClientForm(form);
-  form.querySelector('[data-edit-only]')!.removeAttribute('hidden');
-  (document.getElementById('clientSheetTitle') as HTMLElement).textContent = 'Edit client';
   let client: any = null;
 
   function render(c: any, history: any[]) {
     client = c;
+    (document.getElementById('edit') as HTMLAnchorElement).href = `/client-form?id=${c.id}`;
     (document.getElementById('newLeadHere') as HTMLAnchorElement).href = `/new?type=lead&client=${c.id}`;
     (document.getElementById('newTaskHere') as HTMLAnchorElement).href = `/new?type=task&client=${c.id}`;
     (document.getElementById('newGstHere') as HTMLAnchorElement).href = `/notice-new?tax=gst&client=${c.id}`;
@@ -178,23 +171,6 @@ import VaultSheets from '../components/VaultSheets.astro';
       if (err.status === 404) setTimeout(() => location.replace('/clients'), 1200);
     }
   }
-
-  document.getElementById('edit')!.addEventListener('click', async () => {
-    form.reset();
-    await loadEmployeeOptions(form);
-    fillForm(form, { ...client, assigned_to: client.assigned_to ?? '' });
-    openSheet(sheet);
-  });
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const body = { ...readForm(form), revision: client.revision };
-    const res = await submitting(form, document.getElementById('clientSave') as HTMLButtonElement, () => api(`/clients/${id}`, { method: 'PUT', body }));
-    if (!res) return;
-    closeSheet(sheet);
-    toast('Client saved');
-    load();
-  });
 
   // ---------- engagements for this client ----------
 

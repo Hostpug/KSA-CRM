@@ -1,11 +1,10 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import Icon from '../components/Icon.astro';
-import ClientForm from '../components/ClientForm.astro';
 ---
 <Layout title="Clients" nav="clients">
   <a slot="actions" class="btn ghost icon mobile-only" href="/vault" aria-label="Password vault" title="Password vault"><Icon name="lock" /></a>
-  <button slot="actions" class="btn primary desktop-only" id="addClient" type="button"><Icon name="plus" />Add client</button>
+  <a slot="actions" class="btn primary desktop-only" id="addClient" href="/client-form"><Icon name="plus" />Add client</a>
 
   <div class="toolbar">
     <label class="search"><Icon name="search" /><input class="input" id="q" type="search" placeholder="Search legal or trade name, PAN, GSTIN, mobile…" autocomplete="off" enterkeyhint="search" /></label>
@@ -31,8 +30,7 @@ import ClientForm from '../components/ClientForm.astro';
     <div class="more" id="moreWrap" hidden><button class="btn" id="more" type="button">Load more</button></div>
   </section>
 
-  <button class="fab" id="fab" type="button" aria-label="Add client"><Icon name="plus" /></button>
-  <ClientForm />
+  <a class="fab" id="fab" href="/client-form" aria-label="Add client"><Icon name="plus" /></a>
 </Layout>
 
 <style>
@@ -45,7 +43,6 @@ import ClientForm from '../components/ClientForm.astro';
   import { ready } from '../lib/boot';
   import { api } from '../lib/api';
   import { esc, icon, segmented, debounce, skeletonRows, emptyState, openSheet, closeSheet, readForm, fillForm, submitting, toast, toastError, CLIENT_TYPES } from '../lib/ui';
-  import { loadEmployeeOptions, wireClientForm } from '../lib/clientForm';
 
   const params = new URLSearchParams(location.search);
   const state = { q: '', status: 'active', mine: params.get('mine') === '1', offset: 0 };
@@ -57,9 +54,6 @@ import ClientForm from '../components/ClientForm.astro';
   const mine = document.getElementById('mine') as HTMLInputElement;
   mine.checked = state.mine;
 
-  const sheet = document.getElementById('clientSheet') as HTMLDialogElement;
-  const form = document.getElementById('clientForm') as HTMLFormElement;
-  wireClientForm(form);
 
   let seq = 0;
   async function load(append = false) {
@@ -126,28 +120,8 @@ import ClientForm from '../components/ClientForm.astro';
   mine.addEventListener('change', () => { state.mine = mine.checked; load(); });
   document.getElementById('more')!.addEventListener('click', () => load(true));
 
-  function openAdd() {
-    form.reset();
-    fillForm(form, { type: 'individual' });
-    loadEmployeeOptions(form);
-    openSheet(sheet);
-  }
-  document.getElementById('addClient')!.addEventListener('click', openAdd);
-  document.getElementById('fab')!.addEventListener('click', openAdd);
-
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const body = readForm(form);
-    delete body.active;
-    const res = await submitting(form, document.getElementById('clientSave') as HTMLButtonElement, () => api('/clients', { method: 'POST', body }));
-    if (!res) return;
-    closeSheet(sheet);
-    toast(`${res.item.name} added`);
-    setTimeout(() => { location.href = `/client?id=${res.item.id}`; }, 350);
-  });
-
   ready.then(() => {
     load();
-    if (params.get('new') === '1') openAdd();
+    if (params.get('new') === '1') location.replace('/client-form');
   });
 </script>
