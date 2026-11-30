@@ -26,6 +26,14 @@ import Icon from '../components/Icon.astro';
     <a class="btn primary" href="/new?type=task"><Icon name="plus" />New task</a>
   </div>
 
+  <section class="card bill-card" id="billCard" data-show="owner admin" hidden>
+    <div class="card-head">
+      <div><h2>Overdue invoices</h2><p class="muted small" id="billSub">From Zoho Books</p></div>
+      <span class="badge" id="billSync"></span>
+    </div>
+    <div class="card-body" id="billBody"><div class="skel line"></div><div class="skel line"></div></div>
+  </section>
+
   <section class="card team-card" id="teamCard" data-show="owner admin" hidden>
     <div class="card-head">
       <div><h2>Team at work</h2><p class="muted small">Open tasks and notices, by the person working on them.</p></div>
@@ -59,6 +67,40 @@ import Icon from '../components/Icon.astro';
 </style>
 
 <style is:global>
+  .bill-card { margin-top: 16px; }
+  .bill-card .card-head { align-items: flex-start; }
+  .bill-card .card-head p { margin: 2px 0 0; }
+  .bill-top { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 18px; align-items: center; }
+  .bill-total .k { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .bill-total .v { font-size: 30px; font-weight: 800; color: var(--danger); letter-spacing: -.01em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+  .bill-total .s { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .aging .bar { display: flex; height: 10px; border-radius: 6px; overflow: hidden; background: var(--surface-2); }
+  .aging .bar span { display: block; height: 100%; transition: width .6s var(--ease-out); }
+  .aging .a1 { background: #e0a23a; } .aging .a2 { background: #d9772f; } .aging .a3 { background: #c9502b; } .aging .a4 { background: #a32626; }
+  .aging .legend { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+  .aging .legend div { font-size: 12px; color: var(--muted); }
+  .aging .legend b { display: block; font-size: 14px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .aging .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+  .inv-list { list-style: none; margin: 16px 0 0; padding: 0; border-top: 1px solid var(--line); }
+  .inv { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 2px; border-bottom: 1px solid var(--line); animation: fade-up .3s var(--ease-out) both; animation-delay: calc(var(--i, 0) * 30ms); }
+  .inv:last-child { border-bottom: 0; }
+  .inv .who b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .inv .who span { font-size: 12.5px; color: var(--muted); }
+  .inv .late { font-size: 12.5px; font-weight: 650; color: var(--danger); white-space: nowrap; text-align: right; }
+  .inv .late span { display: block; font-weight: 500; color: var(--muted); }
+  .inv .amt { font-weight: 750; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 96px; text-align: right; }
+  .bill-empty { display: flex; gap: 14px; align-items: flex-start; }
+  .bill-empty .ic { flex: none; width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); }
+  .bill-empty .ic svg { width: 20px; height: 20px; }
+  .bill-empty b { display: block; }
+  .bill-empty p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+  @media (max-width: 720px) {
+    .bill-top { grid-template-columns: minmax(0, 1fr); }
+    .aging .legend { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .inv { grid-template-columns: minmax(0, 1fr) auto; }
+    .inv .late { grid-column: 1; grid-row: 2; text-align: left; }
+    .inv .amt { grid-row: 1 / span 2; grid-column: 2; }
+  }
   .team-card { margin-top: 16px; }
   .team-card + .grid.two { margin-top: 16px; }
   .team-card .card-head { flex-wrap: wrap; gap: 10px; align-items: flex-start; }
@@ -139,8 +181,64 @@ import Icon from '../components/Icon.astro';
         : '<li class="muted">Nothing yet.</li>';
       reveal(act);
     } catch (err) { toastError(err); }
-    if (me.user.role === 'owner' || me.user.role === 'admin') loadTeam();
+    if (me.user.role === 'owner' || me.user.role === 'admin') { loadBilling(); loadTeam(); }
   });
+
+  // ---------- Overdue invoices (Owner / Admin) ----------
+  const inr = (v: string | number) => Number(v).toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: Number(v) % 1 ? 2 : 0 });
+  async function loadBilling() {
+    document.getElementById('billCard')!.hidden = false;
+    const body = document.getElementById('billBody')!;
+    try {
+      const b = await api('/dashboard/billing');
+      const sync = document.getElementById('billSync')!;
+      if (!b.connected) {
+        sync.textContent = 'Not connected';
+        sync.className = 'badge amber';
+        body.innerHTML = `<div class="bill-empty"><span class="ic">${icon('info')}</span><div>
+          <b>Zoho Books is not connected yet</b>
+          <p>Once it is connected, unpaid invoices that are past their due date appear here with the total overdue amount, ageing and client-wise list. Nothing is shown until then.</p></div></div>`;
+        return;
+      }
+      sync.textContent = `Synced ${ago(b.last_sync)}`;
+      sync.className = 'badge';
+      document.getElementById('billSub')!.textContent = `${inr(b.outstanding)} outstanding in ${b.unpaid} unpaid invoice${b.unpaid === 1 ? '' : 's'}`;
+      if (!b.overdue_count) {
+        body.innerHTML = `<div class="bill-empty"><span class="ic">${icon('check')}</span><div><b>No overdue invoices</b><p>Every unpaid invoice is still within its due date.</p></div></div>`;
+        return;
+      }
+      const ag = b.aging;
+      const sum = Number(b.overdue) || 1;
+      const pct = (v: string) => `${Math.max(0, (Number(v) / sum) * 100).toFixed(2)}%`;
+      body.innerHTML = `
+        <div class="bill-top">
+          <div class="bill-total"><div class="k">Total overdue</div><div class="v" id="billTotal">${esc(inr(b.overdue))}</div>
+            <div class="s">${b.overdue_count} invoice${b.overdue_count === 1 ? '' : 's'} · ${b.overdue_clients} client${b.overdue_clients === 1 ? '' : 's'}</div></div>
+          <div class="aging">
+            <div class="bar" role="img" aria-label="Overdue by age">
+              <span class="a1" data-w="${pct(ag.d30)}"></span><span class="a2" data-w="${pct(ag.d60)}"></span>
+              <span class="a3" data-w="${pct(ag.d90)}"></span><span class="a4" data-w="${pct(ag.older)}"></span>
+            </div>
+            <div class="legend">
+              <div><i class="a1"></i>1–30 days<b>${esc(inr(ag.d30))}</b></div>
+              <div><i class="a2"></i>31–60 days<b>${esc(inr(ag.d60))}</b></div>
+              <div><i class="a3"></i>61–90 days<b>${esc(inr(ag.d90))}</b></div>
+              <div><i class="a4"></i>Over 90 days<b>${esc(inr(ag.older))}</b></div>
+            </div>
+          </div>
+        </div>
+        <ul class="inv-list">${b.items.map((x: any) => `
+          <li class="inv">
+            <span class="who"><b>${x.client_id ? `<a href="/client?id=${x.client_id}">${esc(x.client_name || '—')}</a>` : esc(x.client_name || '—')}</b>
+              <span class="mono">${esc(x.invoice_number)}</span><span>${x.reference ? ` · ${x.engagement_id ? `<a href="/engagement?id=${x.engagement_id}">${esc(x.reference)}</a>` : esc(x.reference)}` : ''} · due ${esc(dateOnly(x.due_date))}</span></span>
+            <span class="late">${x.days_overdue} day${x.days_overdue === 1 ? '' : 's'} overdue${Number(x.balance) < Number(x.total) ? `<span>part paid</span>` : ''}</span>
+            <span class="amt">${esc(inr(x.balance))}</span>
+          </li>`).join('')}</ul>`;
+      // Bar widths via the CSSOM (inline style attributes are blocked by the CSP), animated in.
+      requestAnimationFrame(() => body.querySelectorAll<HTMLElement>('[data-w]').forEach((s) => s.style.setProperty('width', s.dataset.w!)));
+      body.querySelectorAll<HTMLElement>('.inv').forEach((li, i) => li.style.setProperty('--i', String(Math.min(i, 12))));
+    } catch (err) { toastError(err); }
+  }
 
   // ---------- Team at work (Owner / Admin) ----------
   let team: any = null;

@@ -41,6 +41,43 @@ router.get('/', async (req, res) => {
   });
 });
 
+// Overdue invoices (Owner / Admin). Invoices come from Zoho Books via the sync (settings.zoho_last_sync).
+// Unpaid = balance > 0 and not draft / void. Overdue = unpaid and past the due date.
+router.get('/billing', auth.requireRole('owner', 'admin'), async (req, res) => {
+  const sync = await db.one("SELECT v FROM settings WHERE k = 'zoho_last_sync'");
+  if (!sync || !sync.v) return res.json({ connected: false });
+  const UNPAID = "i.balance > 0 AND i.status NOT IN ('draft', 'void', 'paid')";
+  const [tot, aging, items] = await Promise.all([
+    db.one(`SELECT
+        COALESCE(SUM(i.balance), 0) AS outstanding, COUNT(*) AS unpaid,
+        COALESCE(SUM(CASE WHEN i.due_date < ${TODAY_IST} THEN i.balance END), 0) AS overdue,
+        SUM(i.due_date < ${TODAY_IST}) AS overdue_count,
+        COUNT(DISTINCT CASE WHEN i.due_date < ${TODAY_IST} THEN COALESCE(i.client_id, i.customer_name) END) AS overdue_clients
+      FROM invoices i WHERE ${UNPAID}`),
+    db.one(`SELECT
+        COALESCE(SUM(CASE WHEN DATEDIFF(${TODAY_IST}, i.due_date) BETWEEN 1 AND 30 THEN i.balance END), 0) AS d30,
+        COALESCE(SUM(CASE WHEN DATEDIFF(${TODAY_IST}, i.due_date) BETWEEN 31 AND 60 THEN i.balance END), 0) AS d60,
+        COALESCE(SUM(CASE WHEN DATEDIFF(${TODAY_IST}, i.due_date) BETWEEN 61 AND 90 THEN i.balance END), 0) AS d90,
+        COALESCE(SUM(CASE WHEN DATEDIFF(${TODAY_IST}, i.due_date) > 90 THEN i.balance END), 0) AS older
+      FROM invoices i WHERE ${UNPAID} AND i.due_date < ${TODAY_IST}`),
+    db.q(`SELECT i.id, i.invoice_number, i.reference, i.invoice_date, i.due_date, i.total, i.balance, i.status,
+        i.client_id, i.engagement_id, COALESCE(c.name, i.customer_name) AS client_name, c.mobile AS client_mobile,
+        DATEDIFF(${TODAY_IST}, i.due_date) AS days_overdue
+      FROM invoices i LEFT JOIN clients c ON c.id = i.client_id
+      WHERE ${UNPAID} AND i.due_date < ${TODAY_IST}
+      ORDER BY days_overdue DESC, i.balance DESC LIMIT 25`),
+  ]);
+  const m = (v) => Number(v || 0).toFixed(2);
+  res.json({
+    connected: true,
+    last_sync: sync.v,
+    outstanding: m(tot.outstanding), unpaid: Number(tot.unpaid || 0),
+    overdue: m(tot.overdue), overdue_count: Number(tot.overdue_count || 0), overdue_clients: Number(tot.overdue_clients || 0),
+    aging: { d30: m(aging.d30), d60: m(aging.d60), d90: m(aging.d90), older: m(aging.older) },
+    items: items.map((r) => ({ ...r, total: m(r.total), balance: m(r.balance), days_overdue: Number(r.days_overdue) })),
+  });
+});
+
 // Team at work: every open task and notice, grouped by the person working on it (Owner / Admin only).
 router.get('/team', auth.requireRole('owner', 'admin'), async (req, res) => {
   const [people, tasks, notices] = await Promise.all([

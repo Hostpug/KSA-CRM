@@ -336,6 +336,36 @@ const migrations = [
       'ALTER TABLE engagements ADD COLUMN prospect_trade VARCHAR(160) NULL AFTER prospect_name',
     ],
   },
+  {
+    version: 12,
+    name: 'invoices mirrored from Zoho Books (filled by the Zoho sync)',
+    sql: [
+      `CREATE TABLE IF NOT EXISTS invoices (
+        id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+        zoho_invoice_id VARCHAR(40) NOT NULL,
+        invoice_number VARCHAR(60) NOT NULL,
+        client_id INT UNSIGNED NULL,
+        engagement_id INT UNSIGNED NULL,
+        customer_name VARCHAR(200) NULL,
+        reference VARCHAR(100) NULL,
+        invoice_date DATE NULL,
+        due_date DATE NULL,
+        total DECIMAL(15,2) NOT NULL DEFAULT 0,
+        balance DECIMAL(15,2) NOT NULL DEFAULT 0,
+        status VARCHAR(20) NOT NULL,
+        currency CHAR(3) NOT NULL DEFAULT 'INR',
+        synced_at DATETIME NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_inv_zoho (zoho_invoice_id),
+        KEY ix_inv_due (status, due_date),
+        KEY ix_inv_client (client_id),
+        KEY ix_inv_eng (engagement_id),
+        CONSTRAINT fk_inv_client FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE SET NULL,
+        CONSTRAINT fk_inv_eng FOREIGN KEY (engagement_id) REFERENCES engagements(id) ON DELETE SET NULL
+      ) ${T}`,
+    ],
+  },
 ];
 
 async function migrate(log = console.log) {
